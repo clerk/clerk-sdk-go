@@ -2,6 +2,7 @@ package clerk
 
 import (
 	"crypto"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -26,6 +27,8 @@ func TestJSONWebKeyFromPEM_AlgorithmComesFromTheKey(t *testing.T) {
 	require.NoError(t, err)
 	p224Key, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	require.NoError(t, err)
+	x25519Key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	require.NoError(t, err)
 	edKey, _, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 
@@ -33,14 +36,14 @@ func TestJSONWebKeyFromPEM_AlgorithmComesFromTheKey(t *testing.T) {
 		name    string
 		key     crypto.PublicKey
 		wantAlg string
-		wantErr string
 	}{
 		{name: "RSA key gets RS256", key: rsaKey.Public(), wantAlg: "RS256"},
 		{name: "P-256 key gets ES256", key: p256Key.Public(), wantAlg: "ES256"},
 		{name: "P-384 key gets ES384", key: p384Key.Public(), wantAlg: "ES384"},
 		{name: "P-521 key gets ES512", key: p521Key.Public(), wantAlg: "ES512"},
-		{name: "P-224 key is rejected", key: p224Key.Public(), wantErr: "unsupported elliptic curve P-224"},
-		{name: "Ed25519 key is rejected", key: edKey, wantErr: "unsupported public key type"},
+		{name: "P-224 key keeps its legacy label", key: p224Key.Public(), wantAlg: "RS256"},
+		{name: "X25519 key keeps its legacy label", key: x25519Key.PublicKey(), wantAlg: "RS256"},
+		{name: "Ed25519 key gets EdDSA", key: edKey, wantAlg: "EdDSA"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -49,10 +52,6 @@ func TestJSONWebKeyFromPEM_AlgorithmComesFromTheKey(t *testing.T) {
 			pemKey := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 
 			jwk, err := JSONWebKeyFromPEM(pemKey)
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr)
-				return
-			}
 			require.NoError(t, err)
 			require.Equal(t, tc.wantAlg, jwk.Algorithm)
 			require.Equal(t, tc.key, jwk.Key)
