@@ -58,3 +58,15 @@ func TestJSONWebKeyFromPEM_AlgorithmComesFromTheKey(t *testing.T) {
 		})
 	}
 }
+
+func TestJSONWebKeyFromPEM_RejectsLowOrderEd25519Key(t *testing.T) {
+	t.Parallel()
+	key := make(ed25519.PublicKey, ed25519.PublicKeySize)
+	der, err := x509.MarshalPKIXPublicKey(key)
+	require.NoError(t, err)
+	pemKey := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+
+	jwk, err := JSONWebKeyFromPEM(string(pemKey))
+	require.ErrorContains(t, err, "low-order")
+	require.Nil(t, jwk)
+}

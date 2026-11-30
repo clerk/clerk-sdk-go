@@ -274,6 +274,15 @@ customized. They accept various options as functional arguments.
 For a comprehensive list of available options check the
 [AuthorizationParams](https://pkg.go.dev/github.com/clerk/clerk-sdk-go/v3/http#AuthorizationParams) documentation.
 
+#### Switching from RS256 to ES256
+
+If your app pins an RSA key, it will reject ES256 tokens even when a JWKS client is configured.
+Before enabling ES256 on the instance, configure the SDK with the instance's secret key and
+deploy all verifiers with the pin removed. For middleware, remove the `clerkhttp.JSONWebKey(...)`
+option. For direct calls to `jwt.Verify`, omit `VerifyParams.JWK`. Both will then select the
+signing key by `kid` from the instance's JSON Web Key Set (JWKS), so they can accept both
+RS256 and ES256 tokens during rotation.
+
 ### Testing
 
 There are various ways to mock the library in your test suite.

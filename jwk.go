@@ -70,6 +70,12 @@ func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 			algorithm = jose.ES512
 		}
 	case ed25519.PublicKey:
+		// x509 checks the key length. go-jose also checks for low-order
+		// points when encoding or decoding an Ed25519 JWK.
+		jwk := jose.JSONWebKey{Key: k}
+		if _, err := jwk.MarshalJSON(); err != nil {
+			return nil, err
+		}
 		algorithm = jose.EdDSA
 	}
 
