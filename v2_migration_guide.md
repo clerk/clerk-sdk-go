@@ -356,9 +356,13 @@ if err != nil {
     panic(err)
 }
 
-// Fetch the JSON web key for your instance.
-// It is advised to cache the JSON web key until your instance secret
-// key changes.
+// Fetch the JSON Web Key matching the token's kid.
+// An instance can publish multiple signing keys (for example, an RSA key
+// and an ES256 key under different kids). If you cache keys yourself,
+// key the cache by Clerk instance and kid, and refetch the JWKS when you
+// see a kid that isn't cached.
+// Note: a pinned key (such as the Dashboard's "JWT public key") only
+// verifies tokens signed with its own algorithm.
 jwk, err := jwt.GetJSONWebKey(ctx, &jwt.GetJSONWebKeyParams{
     KeyID: decoded.KeyID,
 })

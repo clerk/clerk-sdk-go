@@ -4,6 +4,10 @@ package jwt
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rsa"
 	"fmt"
 	"math/big"
 	"strings"
@@ -38,6 +42,8 @@ type VerifyParams struct {
 	Token string
 	// JWK is the custom JSON Web Key that will be used to verify the
 	// Token with.
+	// If JWK.Key is a jose.JSONWebKeySet (value or pointer), Verify picks
+	// the key matching the token's kid from the set.
 	// If the JWK parameter is provided, the Verify method won't
 	// fetch the JSON Web Key Set and there's no need to provide
 	// the JWKSClient parameter.
@@ -118,10 +124,11 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 			return nil, fmt.Errorf("invalid JWT typ header: got %q, want %q", got, want)
 		}
 	}
+	header := parsedToken.Headers[0]
 	jwk := params.JWK
 	if jwk == nil {
 		jwk, err = GetJSONWebKey(ctx, &GetJSONWebKeyParams{
-			KeyID:      parsedToken.Headers[0].KeyID,
+			KeyID:      header.KeyID,
 			JWKSClient: params.JWKSClient,
 		})
 		if err != nil {
@@ -132,8 +139,27 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		return nil, fmt.Errorf("missing json web key, need to set JWK in the params")
 	}
 
-	if parsedToken.Headers[0].Algorithm != jwk.Algorithm {
+	// Let the JWK decide the algorithm, not the token header. Both the
+	// token's alg header and the underlying key type must match jwk.Algorithm.
+	if header.Algorithm != jwk.Algorithm {
 		return nil, fmt.Errorf("invalid signing algorithm %s", jwk.Algorithm)
+	}
+	key := jwk.Key
+	if set, ok := key.(jose.JSONWebKeySet); ok {
+		key = &set
+	}
+	if set, ok := key.(*jose.JSONWebKeySet); ok {
+		if set == nil || header.KeyID == "" {
+			return nil, jose.ErrJWKSKidNotFound
+		}
+		matches := set.Key(header.KeyID)
+		if len(matches) == 0 {
+			return nil, jose.ErrJWKSKidNotFound
+		}
+		key = matches[0].Key
+	}
+	if err := checkKeyFitsAlgorithm(key, jose.SignatureAlgorithm(jwk.Algorithm)); err != nil {
+		return nil, fmt.Errorf("json web key cannot verify signing algorithm %s: %w", jwk.Algorithm, err)
 	}
 
 	claims := &clerk.SessionClaims{}
@@ -143,7 +169,7 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		claims.Custom = params.CustomClaimsConstructor(ctx)
 		allClaims = append(allClaims, claims.Custom)
 	}
-	err = parsedToken.Claims(jwk.Key, allClaims...)
+	err = parsedToken.Claims(key, allClaims...)
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +204,58 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 	}
 
 	return claims, nil
+}
+
+// checkKeyFitsAlgorithm verifies that key has the right type (and curve,
+// for ECDSA) to verify signatures for alg.
+//
+// It returns jose.ErrUnsupportedKeyType for unsupported key types and
+// jose.ErrCryptoFailure when the key does not match alg, so callers can
+// match errors from go-jose with errors.Is. Nil or empty keys of accepted
+// types pass through so go-jose returns its own error.
+func checkKeyFitsAlgorithm(key any, alg jose.SignatureAlgorithm) error {
+	switch k := key.(type) {
+	case *rsa.PublicKey:
+		if k == nil {
+			return nil
+		}
+		switch alg {
+		case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
+			return nil
+		}
+	case *ecdsa.PublicKey:
+		if k == nil {
+			return nil
+		}
+		switch {
+		case alg == jose.ES256 && k.Curve == elliptic.P256(),
+			alg == jose.ES384 && k.Curve == elliptic.P384(),
+			alg == jose.ES512 && k.Curve == elliptic.P521():
+			return nil
+		}
+	case ed25519.PublicKey:
+		if alg == jose.EdDSA || len(k) == 0 {
+			return nil
+		}
+	case []byte:
+		switch alg {
+		case jose.HS256, jose.HS384, jose.HS512:
+			return nil
+		}
+	case jose.JSONWebKey:
+		return checkKeyFitsAlgorithm(k.Key, alg)
+	case *jose.JSONWebKey:
+		if k == nil {
+			return nil
+		}
+		return checkKeyFitsAlgorithm(k.Key, alg)
+	case jose.OpaqueVerifier:
+		// Custom verifiers receive the algorithm and enforce compatibility themselves.
+		return nil
+	default:
+		return jose.ErrUnsupportedKeyType
+	}
+	return jose.ErrCryptoFailure
 }
 
 func extractOrganizationPermissions(claims *version2Claims) []string {
