@@ -982,6 +982,45 @@ func TestVerify_SignatureAlgorithms(t *testing.T) {
 	}
 }
 
+func TestVerify_CallerSuppliedKeySet(t *testing.T) {
+	t.Parallel()
+	const kid = "signing-key"
+	token, publicKey := clerktest.GenerateJWT(t, map[string]any{
+		"iss": "https://clerk.example.com",
+		"sub": "user_123",
+	}, clerktest.WithKID(kid))
+	otherKey, _, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	set := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+		{Key: otherKey, KeyID: "other-key"},
+		{Key: publicKey, KeyID: kid},
+		{Key: otherKey, KeyID: kid},
+	}}
+	for _, tc := range []struct {
+		name    string
+		key     any
+		wantErr error
+	}{
+		{name: "value", key: set},
+		{name: "pointer", key: &set},
+		{name: "unknown kid", key: jose.JSONWebKeySet{Keys: set.Keys[:1]}, wantErr: jose.ErrJWKSKidNotFound},
+		{name: "nil pointer", key: (*jose.JSONWebKeySet)(nil), wantErr: jose.ErrJWKSKidNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			claims, err := Verify(context.Background(), &VerifyParams{
+				Token: token,
+				JWK:   &clerk.JSONWebKey{Key: tc.key, Algorithm: string(jose.RS256)},
+			})
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "user_123", claims.Subject)
+		})
+	}
+}
+
 // An instance can publish several signing keys: here an RSA key under the
 // bare instance ID and a P-256 key under a composite "ins_<id>:<key id>"
 // kid.
