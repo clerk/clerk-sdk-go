@@ -1180,6 +1180,49 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 	}
 }
 
+// A nil or empty key of a type go-jose accepts gets past the key check,
+// and go-jose must reject it rather than panic.
+func TestVerify_NilKeysAreRejected(t *testing.T) {
+	t.Parallel()
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	_, edKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name    string
+		alg     jose.SignatureAlgorithm
+		signKey any
+		jwkKey  any
+	}{
+		{"nil RSA key", jose.RS256, rsaKey, (*rsa.PublicKey)(nil)},
+		{"nil ECDSA key", jose.ES256, ecKey, (*ecdsa.PublicKey)(nil)},
+		{"nil go-jose JWK", jose.RS256, rsaKey, (*jose.JSONWebKey)(nil)},
+		{"empty Ed25519 key", jose.EdDSA, edKey, ed25519.PublicKey{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, (&jose.SignerOptions{}).WithType("JWT"))
+			require.NoError(t, err)
+			token, err := josejwt.Signed(signer).Claims(map[string]any{
+				"iss": "https://clerk.example.com",
+				"sub": "user_123",
+			}).Serialize()
+			require.NoError(t, err)
+
+			require.NotPanics(t, func() {
+				_, err = Verify(context.Background(), &VerifyParams{
+					Token: token,
+					JWK:   &clerk.JSONWebKey{Key: tc.jwkKey, Algorithm: string(tc.alg)},
+				})
+			})
+			require.Error(t, err)
+		})
+	}
+}
+
 func TestVerify_ES256_PEMKey(t *testing.T) {
 	t.Parallel()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

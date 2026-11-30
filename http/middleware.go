@@ -139,11 +139,9 @@ func getJWK(ctx context.Context, jwksClient *jwks.Client, kid string, clock cler
 	if set == nil || set.Keys == nil {
 		return nil, fmt.Errorf("missing jwks keys array")
 	}
-	// A null entry means the response is malformed, so it must not
-	// replace the cached keys. Its other keys still serve this request.
-	if cache != nil && !slices.Contains(set.Keys, nil) {
+	if cache != nil {
 		now := clock.Now().UTC()
-		cache.Set(scope, set, refreshID, now.Add(time.Hour))
+		cache.Set(scope, set, refreshID, now)
 		if jwk := cache.Get(scope, kid, now); jwk != nil {
 			return jwk, nil
 		}
@@ -416,9 +414,12 @@ func (c *jwkCache) Get(scope, kid string, t time.Time) *clerk.JSONWebKey {
 	return entry.keys[kid]
 }
 
-// Set replaces the cached keys and expiry unless a later refresh has
-// already succeeded for this scope.
-func (c *jwkCache) Set(scope string, set *clerk.JSONWebKeySet, refreshID uint64, expiresAt time.Time) {
+// Set replaces the cached keys, and expires them an hour after now,
+// unless a later refresh has already succeeded for this scope. A set
+// with a null entry is malformed, so it must not remove keys: it adds
+// its keys to a live entry instead, keeping that entry's keys and
+// expiry.
+func (c *jwkCache) Set(scope string, set *clerk.JSONWebKeySet, refreshID uint64, now time.Time) {
 	keys := make(map[string]*clerk.JSONWebKey, len(set.Keys))
 	// Keep the first match so cache hits agree with direct lookups.
 	for _, k := range set.Keys {
@@ -426,10 +427,18 @@ func (c *jwkCache) Set(scope string, set *clerk.JSONWebKeySet, refreshID uint64,
 			keys[k.KeyID] = k
 		}
 	}
+	expiresAt := now.Add(time.Hour)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if entry := c.entries[scope]; entry != nil && entry.refreshID > refreshID {
+	entry := c.entries[scope]
+	if entry != nil && entry.refreshID > refreshID {
 		return
+	}
+	if entry != nil && entry.expiresAt.After(now) && slices.Contains(set.Keys, nil) {
+		for kid, k := range entry.keys {
+			keys[kid] = k
+		}
+		expiresAt = entry.expiresAt
 	}
 	c.entries[scope] = &cacheEntry{
 		keys:      keys,

@@ -1102,57 +1102,68 @@ func TestWithHeaderAuthorization_OverlappingRefreshesKeepNewerKeys(t *testing.T)
 	const oldKID, newKID = "ins_abc", "ins_abc:ik_xyz"
 	oldToken, oldKey := clerktest.GenerateJWT(t, sessionClaims("user_rs256"), clerktest.WithKID(oldKID))
 	newToken, newKey := generateES256JWT(t, sessionClaims("user_es256"), newKID)
-	oldBody := clerktest.ConvertToJWKS(t, oldKey, oldKID)
+	validOldBody := clerktest.ConvertToJWKS(t, oldKey, oldKID)
 	newBody := clerktest.ConvertToJWKS(t, newKey, newKID)
-	oldStarted, releaseOld := make(chan struct{}), make(chan struct{})
-	finishOld := sync.OnceFunc(func() { close(releaseOld) })
-	var requests atomic.Int32
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		switch requests.Add(1) {
-		case 1:
-			close(oldStarted)
-			<-releaseOld
-			_, _ = w.Write(oldBody)
-		case 2:
-			_, _ = w.Write(newBody)
-		default:
-			w.WriteHeader(http.StatusServiceUnavailable)
-		}
-	}))
-	t.Cleanup(api.Close)
-	t.Cleanup(finishOld)
-	client := jwks.NewClient(&clerk.ClientConfig{BackendConfig: clerk.BackendConfig{
-		HTTPClient: api.Client(),
-		URL:        &api.URL,
-		Key:        clerk.String("sk_test_" + t.Name()),
-	}})
-	handler := RequireHeaderAuthorization(JWKSClient(client))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	authorize := func(token string) int {
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, req)
-		return response.Code
-	}
+	for _, tc := range []struct {
+		name    string
+		oldBody []byte
+	}{
+		{"older set is valid", validOldBody},
+		{"older set has a null entry", []byte(strings.Replace(string(validOldBody), `"keys":[`, `"keys":[null,`, 1))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldBody := tc.oldBody
+			oldStarted, releaseOld := make(chan struct{}), make(chan struct{})
+			finishOld := sync.OnceFunc(func() { close(releaseOld) })
+			var requests atomic.Int32
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				switch requests.Add(1) {
+				case 1:
+					close(oldStarted)
+					<-releaseOld
+					_, _ = w.Write(oldBody)
+				case 2:
+					_, _ = w.Write(newBody)
+				default:
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+			}))
+			t.Cleanup(api.Close)
+			t.Cleanup(finishOld)
+			client := jwks.NewClient(&clerk.ClientConfig{BackendConfig: clerk.BackendConfig{
+				HTTPClient: api.Client(),
+				URL:        &api.URL,
+				Key:        clerk.String("sk_test_" + t.Name()),
+			}})
+			handler := RequireHeaderAuthorization(JWKSClient(client))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			authorize := func(token string) int {
+				req := httptest.NewRequest(http.MethodGet, "/", nil)
+				req.Header.Set("Authorization", "Bearer "+token)
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, req)
+				return response.Code
+			}
 
-	oldStatus := make(chan int, 1)
-	go func() { oldStatus <- authorize(oldToken) }()
-	select {
-	case <-oldStarted:
-	case status := <-oldStatus:
-		t.Fatalf("older request never reached the API, status %d", status)
-	}
-	newStatus := authorize(newToken)
-	finishOld()
-	lateStatus := <-oldStatus
-	cachedStatus := authorize(newToken)
+			oldStatus := make(chan int, 1)
+			go func() { oldStatus <- authorize(oldToken) }()
+			select {
+			case <-oldStarted:
+			case status := <-oldStatus:
+				t.Fatalf("older request never reached the API, status %d", status)
+			}
+			newStatus := authorize(newToken)
+			finishOld()
+			lateStatus := <-oldStatus
+			cachedStatus := authorize(newToken)
 
-	require.Equal(t, http.StatusNoContent, newStatus)
-	require.Equal(t, http.StatusUnauthorized, lateStatus)
-	require.Equal(t, http.StatusNoContent, cachedStatus)
-	require.Equal(t, int32(2), requests.Load())
+			require.Equal(t, http.StatusNoContent, newStatus)
+			require.Equal(t, http.StatusUnauthorized, lateStatus)
+			require.Equal(t, http.StatusNoContent, cachedStatus)
+			require.Equal(t, int32(2), requests.Load())
+		})
+	}
 }
 
 func TestWithHeaderAuthorization_RefreshRequiresKeysArray(t *testing.T) {
@@ -1192,10 +1203,9 @@ func TestWithHeaderAuthorization_RefreshRequiresKeysArray(t *testing.T) {
 	}
 }
 
-// A JWKS response with a null entry never replaces the cached keys, but
-// its other keys still verify the token that made the middleware fetch
-// it.
-func TestWithHeaderAuthorization_NullKeyStillServesOtherKeys(t *testing.T) {
+// A JWKS response with a null entry never removes cached keys, but its
+// other keys are added to the cache.
+func TestWithHeaderAuthorization_NullKeyAddsOtherKeys(t *testing.T) {
 	cachedToken, cachedKey := clerktest.GenerateJWT(t, sessionClaims("user_cached"), clerktest.WithKID("ins_abc"))
 	newToken, newKey := clerktest.GenerateJWT(t, sessionClaims("user_new"), clerktest.WithKID("ins_new"))
 	api := &jwksServer{}
@@ -1214,8 +1224,24 @@ func TestWithHeaderAuthorization_NullKeyStillServesOtherKeys(t *testing.T) {
 	status, _ = authorize(t, opts, cachedToken)
 	require.Equal(t, http.StatusOK, status, "the cached keys are kept")
 	status, _ = authorize(t, opts, newToken)
-	require.Equal(t, http.StatusUnauthorized, status, "the set with a null entry is not cached")
-	require.Equal(t, 3, api.totalRequests())
+	require.Equal(t, http.StatusOK, status, "the other keys are added to the cache")
+	require.Equal(t, 2, api.totalRequests())
+}
+
+// With no live cache entry, a JWKS response with a null entry is cached
+// like any other, so the middleware doesn't fetch the JWKS for every
+// request while Clerk keeps sending it.
+func TestWithHeaderAuthorization_NullKeyIsCachedWithoutLiveEntry(t *testing.T) {
+	token, key := clerktest.GenerateJWT(t, sessionClaims("user_123"), clerktest.WithKID("ins_abc"))
+	api := &jwksServer{}
+	api.serve([]byte(strings.Replace(string(clerktest.ConvertToJWKS(t, key, "ins_abc")), `"keys":[`, `"keys":[null,`, 1)))
+	opts := []AuthorizationOption{JWKSClient(api.start(t))}
+
+	status, _ := authorize(t, opts, token)
+	require.Equal(t, http.StatusOK, status)
+	status, _ = authorize(t, opts, token)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, 1, api.totalRequests())
 }
 
 func TestWithHeaderAuthorization_DuplicateKIDKeepsFirstKey(t *testing.T) {
