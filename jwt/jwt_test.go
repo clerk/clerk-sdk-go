@@ -1132,7 +1132,9 @@ func TestVerify_AlgNoneIsRejected(t *testing.T) {
 }
 
 // A JWK whose alg doesn't fit its key type, as a hand-built or tampered
-// JWK might, must not verify anything: the key type decides too.
+// JWK might, must not verify anything: the key type decides too. The
+// error still wraps the one go-jose returns for the same key, so callers
+// can match it with errors.Is.
 func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 	t.Parallel()
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -1148,12 +1150,15 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 		alg     jose.SignatureAlgorithm
 		signKey any
 		jwkKey  any
+		wantErr error
 	}{
-		{"ES256 JWK holding an RSA key", jose.ES256, ecKey, rsaKey.Public()},
-		{"RS256 JWK holding an EC key", jose.RS256, rsaKey, ecKey.Public()},
-		{"ES256 JWK holding a P-384 key", jose.ES256, ecKey, p384Key.Public()},
-		{"HS256 JWK holding an RSA key", jose.HS256, hmacKey, rsaKey.Public()},
-		{"RS256 JWK holding an HMAC secret", jose.RS256, rsaKey, hmacKey},
+		{"ES256 JWK holding an RSA key", jose.ES256, ecKey, rsaKey.Public(), jose.ErrCryptoFailure},
+		{"RS256 JWK holding an EC key", jose.RS256, rsaKey, ecKey.Public(), jose.ErrCryptoFailure},
+		{"ES256 JWK holding a P-384 key", jose.ES256, ecKey, p384Key.Public(), jose.ErrCryptoFailure},
+		{"HS256 JWK holding an RSA key", jose.HS256, hmacKey, rsaKey.Public(), jose.ErrCryptoFailure},
+		{"RS256 JWK holding an HMAC secret", jose.RS256, rsaKey, hmacKey, jose.ErrCryptoFailure},
+		{"RS256 JWK holding an RSA private key", jose.RS256, rsaKey, rsaKey, jose.ErrUnsupportedKeyType},
+		{"ES256 JWK holding no key", jose.ES256, ecKey, nil, jose.ErrUnsupportedKeyType},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1170,6 +1175,7 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 				JWK:   &clerk.JSONWebKey{Key: tc.jwkKey, Algorithm: string(tc.alg)},
 			})
 			require.ErrorContains(t, err, "json web key cannot verify signing algorithm")
+			require.ErrorIs(t, err, tc.wantErr)
 		})
 	}
 }
