@@ -4,12 +4,15 @@ package clerktest
 import (
 	"bytes"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -67,43 +70,95 @@ func (rt *RoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// ConvertToJWKS returns JSON for a JWKS document containing one RSA key,
+// ConvertToJWKS returns JSON for a JWKS document containing one key,
 // suitable for mocking a Clerk GET /jwks response.
+// An RSA key is published for RS256 and an ECDSA P-256 key for ES256.
 func ConvertToJWKS(tb testing.TB, pubKey crypto.PublicKey, kid string) []byte {
 	tb.Helper()
-	keySet := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{
-		Key:       pubKey,
-		KeyID:     kid,
-		Algorithm: string(jose.RS256),
-		Use:       "sig",
-	}}}
+	return ConvertKeysToJWKS(tb, map[string]crypto.PublicKey{kid: pubKey})
+}
+
+// ConvertKeysToJWKS returns JSON for a JWKS document containing every
+// public key in keys, by kid, suitable for mocking a Clerk GET /jwks
+// response for an instance that publishes both an RSA and an ECDSA
+// P-256 key. Keys are published as [ConvertToJWKS] does, sorted by kid.
+func ConvertKeysToJWKS(tb testing.TB, keys map[string]crypto.PublicKey) []byte {
+	tb.Helper()
+	kids := make([]string, 0, len(keys))
+	for kid := range keys {
+		kids = append(kids, kid)
+	}
+	sort.Strings(kids)
+
+	keySet := jose.JSONWebKeySet{Keys: make([]jose.JSONWebKey, 0, len(keys))}
+	for _, kid := range kids {
+		keySet.Keys = append(keySet.Keys, jose.JSONWebKey{
+			Key:       keys[kid],
+			KeyID:     kid,
+			Algorithm: string(signatureAlgorithm(tb, keys[kid])),
+			Use:       "sig",
+		})
+	}
 	raw, err := json.Marshal(keySet)
 	require.NoError(tb, err)
 	return raw
 }
 
 // GenerateJWT creates a JSON web token with the provided claims
-// and key ID.
+// and key ID, signed with RS256 by a new RSA key.
 func GenerateJWT(t *testing.T, claims any, kid string) (string, crypto.PublicKey) {
 	t.Helper()
 
 	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
+	return SignJWT(t, privKey, claims, kid), privKey.Public()
+}
+
+// GenerateES256JWT creates a JSON web token with the provided claims
+// and key ID, signed with ES256 by a new ECDSA P-256 key.
+func GenerateES256JWT(tb testing.TB, claims any, kid string) (string, crypto.PublicKey) {
+	tb.Helper()
+
+	privKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(tb, err)
+
+	return SignJWT(tb, privKey, claims, kid), privKey.Public()
+}
+
+// SignJWT creates a JSON web token with the provided claims and key ID,
+// signed by privKey. An *rsa.PrivateKey signs with RS256 and an
+// *ecdsa.PrivateKey on P-256 signs with ES256. Use it to sign several
+// tokens with one key.
+func SignJWT(tb testing.TB, privKey crypto.Signer, claims any, kid string) string {
+	tb.Helper()
+
 	signerOpts := &jose.SignerOptions{}
 	signerOpts.WithType("JWT")
 	if kid != "" {
 		signerOpts.WithHeader("kid", kid)
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: privKey}, signerOpts)
-	require.NoError(t, err)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: signatureAlgorithm(tb, privKey.Public()), Key: privKey}, signerOpts)
+	require.NoError(tb, err)
 
-	builder := jwt.Signed(signer)
-	builder = builder.Claims(claims)
-	token, err := builder.Serialize()
-	require.NoError(t, err)
+	token, err := jwt.Signed(signer).Claims(claims).Serialize()
+	require.NoError(tb, err)
+	return token
+}
 
-	return token, privKey.Public()
+// signatureAlgorithm returns the algorithm Clerk signs with for pubKey:
+// RS256 for an RSA key and ES256 for an ECDSA P-256 key.
+func signatureAlgorithm(tb testing.TB, pubKey crypto.PublicKey) jose.SignatureAlgorithm {
+	tb.Helper()
+	switch k := pubKey.(type) {
+	case *rsa.PublicKey:
+		return jose.RS256
+	case *ecdsa.PublicKey:
+		require.Equal(tb, elliptic.P256(), k.Curve, "only P-256 EC keys are supported")
+		return jose.ES256
+	}
+	require.Failf(tb, "unsupported key type", "%T, expected an RSA or ECDSA P-256 key", pubKey)
+	return ""
 }
 
 // Clock provides a test clock which can be manually advanced through time.

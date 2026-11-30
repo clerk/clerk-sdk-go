@@ -2,13 +2,16 @@ package jwt
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -894,4 +897,226 @@ func TestVerify_SignatureAlgorithms(t *testing.T) {
 			require.Equal(t, "user_123", claims.Subject)
 		})
 	}
+}
+
+// An instance can publish several signing keys: here an RSA key under the
+// bare instance ID and a P-256 key under a composite "ins_<id>:<key id>"
+// kid.
+func TestVerify_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
+	t.Parallel()
+	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	jwksBody := clerktest.ConvertKeysToJWKS(t, map[string]crypto.PublicKey{
+		rsaKID: rsaKey.Public(),
+		ecKID:  ecKey.Public(),
+	})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := w.Write(jwksBody)
+		require.NoError(t, err)
+	}))
+	t.Cleanup(ts.Close)
+	jwksClient := jwks.NewClient(&clerk.ClientConfig{BackendConfig: clerk.BackendConfig{
+		HTTPClient: ts.Client(),
+		URL:        &ts.URL,
+	}})
+	claims := map[string]any{
+		"iss": "https://clerk.example.com",
+		"sub": "user_123",
+		"exp": time.Now().Add(time.Hour).Unix(),
+	}
+	hs256Token := func(kid string) string {
+		signer, err := jose.NewSigner(
+			jose.SigningKey{Algorithm: jose.HS256, Key: []byte("0123456789abcdef0123456789abcdef")},
+			(&jose.SignerOptions{}).WithHeader("kid", kid),
+		)
+		require.NoError(t, err)
+		token, err := josejwt.Signed(signer).Claims(claims).Serialize()
+		require.NoError(t, err)
+		return token
+	}
+
+	for _, tc := range []struct {
+		name    string
+		token   string
+		wantErr string
+	}{
+		{
+			name:  "RS256 token verifies against the RSA key",
+			token: clerktest.SignJWT(t, rsaKey, claims, rsaKID),
+		},
+		{
+			name:  "ES256 token verifies against the EC key with a composite kid",
+			token: clerktest.SignJWT(t, ecKey, claims, ecKID),
+		},
+		{
+			name:    "ES256 token naming the RSA key is rejected",
+			token:   clerktest.SignJWT(t, ecKey, claims, rsaKID),
+			wantErr: "invalid signing algorithm",
+		},
+		{
+			name:    "RS256 token naming the EC key is rejected",
+			token:   clerktest.SignJWT(t, rsaKey, claims, ecKID),
+			wantErr: "invalid signing algorithm",
+		},
+		{
+			name:    "HS256 token naming the RSA key is rejected",
+			token:   hs256Token(rsaKID),
+			wantErr: "invalid signing algorithm",
+		},
+		{
+			name:    "HS256 token naming the EC key is rejected",
+			token:   hs256Token(ecKID),
+			wantErr: "invalid signing algorithm",
+		},
+		{
+			name:    "unknown kid is rejected without listing the known kids",
+			token:   clerktest.SignJWT(t, ecKey, claims, "ins_abc:ik_unknown"),
+			wantErr: "missing json web key",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := Verify(context.Background(), &VerifyParams{
+				Token:      tc.token,
+				JWKSClient: jwksClient,
+			})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				require.NotContains(t, err.Error(), rsaKID)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "user_123", got.Subject)
+		})
+	}
+}
+
+func TestVerify_AlgNoneIsRejected(t *testing.T) {
+	t.Parallel()
+	b64 := base64.RawURLEncoding.EncodeToString
+	token := b64([]byte(`{"alg":"none","kid":"ins_abc"}`)) + "." +
+		b64([]byte(`{"iss":"https://clerk.example.com","sub":"user_123"}`)) + "."
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	_, err = Verify(context.Background(), &VerifyParams{
+		Token: token,
+		JWK:   &clerk.JSONWebKey{Key: ecKey.Public(), Algorithm: string(jose.ES256)},
+	})
+	require.Error(t, err)
+}
+
+// A JWK whose alg doesn't fit its key type, as a hand-built or tampered
+// JWK might, must not verify anything: the key type decides too.
+func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
+	t.Parallel()
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	p384Key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
+	hmacKey := []byte("0123456789abcdef0123456789abcdef")
+
+	for _, tc := range []struct {
+		name    string
+		alg     jose.SignatureAlgorithm
+		signKey any
+		jwkKey  any
+	}{
+		{"ES256 JWK holding an RSA key", jose.ES256, ecKey, rsaKey.Public()},
+		{"RS256 JWK holding an EC key", jose.RS256, rsaKey, ecKey.Public()},
+		{"ES256 JWK holding a P-384 key", jose.ES256, ecKey, p384Key.Public()},
+		{"HS256 JWK holding an RSA key", jose.HS256, hmacKey, rsaKey.Public()},
+		{"RS256 JWK holding an HMAC secret", jose.RS256, rsaKey, hmacKey},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, nil)
+			require.NoError(t, err)
+			token, err := josejwt.Signed(signer).Claims(map[string]any{
+				"iss": "https://clerk.example.com",
+				"sub": "user_123",
+			}).Serialize()
+			require.NoError(t, err)
+
+			_, err = Verify(context.Background(), &VerifyParams{
+				Token: token,
+				JWK:   &clerk.JSONWebKey{Key: tc.jwkKey, Algorithm: string(tc.alg)},
+			})
+			require.ErrorContains(t, err, "json web key cannot verify signing algorithm")
+		})
+	}
+}
+
+func TestVerify_ES256_PEMKey(t *testing.T) {
+	t.Parallel()
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKIXPublicKey(ecKey.Public())
+	require.NoError(t, err)
+	jwk, err := clerk.JSONWebKeyFromPEM(string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})))
+	require.NoError(t, err)
+	claims := map[string]any{
+		"iss": "https://clerk.example.com",
+		"sub": "user_123",
+		"exp": time.Now().Add(time.Hour).Unix(),
+	}
+
+	got, err := Verify(context.Background(), &VerifyParams{
+		Token: clerktest.SignJWT(t, ecKey, claims, "ins_abc:ik_xyz"),
+		JWK:   jwk,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "user_123", got.Subject)
+
+	_, err = Verify(context.Background(), &VerifyParams{
+		Token: clerktest.SignJWT(t, rsaKey, claims, "ins_abc"),
+		JWK:   jwk,
+	})
+	require.ErrorContains(t, err, "invalid signing algorithm")
+}
+
+// A JWKS key's alg can't make a key verify what its curve can't: a P-384
+// key published with "alg":"ES256" is unmarshalled from the JWKS JSON
+// and then rejected for an ES256 token.
+func TestVerify_JWKSKeyOnWrongCurveIsRejected(t *testing.T) {
+	t.Parallel()
+	const kid = "ins_abc:ik_xyz"
+	p256Key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	p384Key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
+	jwksBody, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{
+		Key:       p384Key.Public(),
+		KeyID:     kid,
+		Algorithm: string(jose.ES256),
+		Use:       "sig",
+	}}})
+	require.NoError(t, err)
+	require.Contains(t, string(jwksBody), `"crv":"P-384"`)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := w.Write(jwksBody)
+		require.NoError(t, err)
+	}))
+	t.Cleanup(ts.Close)
+	jwksClient := jwks.NewClient(&clerk.ClientConfig{BackendConfig: clerk.BackendConfig{
+		HTTPClient: ts.Client(),
+		URL:        &ts.URL,
+	}})
+
+	_, err = Verify(context.Background(), &VerifyParams{
+		Token: clerktest.SignJWT(t, p256Key, map[string]any{
+			"iss": "https://clerk.example.com",
+			"sub": "user_123",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		}, kid),
+		JWKSClient: jwksClient,
+	})
+	require.ErrorContains(t, err, "json web key cannot verify signing algorithm ES256")
 }
