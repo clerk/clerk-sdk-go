@@ -1048,8 +1048,8 @@ func TestVerify_AlgNoneIsRejected(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A JWK whose alg doesn't fit its key type, as a hand-built or tampered
-// JWK might, must not verify anything: the key type decides too.
+// Reject a JWK whose key doesn't match its alg, while wrapping the
+// go-jose error so callers can match it with errors.Is.
 func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 	t.Parallel()
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -1065,12 +1065,15 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 		alg     jose.SignatureAlgorithm
 		signKey any
 		jwkKey  any
+		wantErr error
 	}{
-		{"ES256 JWK holding an RSA key", jose.ES256, ecKey, rsaKey.Public()},
-		{"RS256 JWK holding an EC key", jose.RS256, rsaKey, ecKey.Public()},
-		{"ES256 JWK holding a P-384 key", jose.ES256, ecKey, p384Key.Public()},
-		{"HS256 JWK holding an RSA key", jose.HS256, hmacKey, rsaKey.Public()},
-		{"RS256 JWK holding an HMAC secret", jose.RS256, rsaKey, hmacKey},
+		{"ES256 JWK holding an RSA key", jose.ES256, ecKey, rsaKey.Public(), jose.ErrCryptoFailure},
+		{"RS256 JWK holding an EC key", jose.RS256, rsaKey, ecKey.Public(), jose.ErrCryptoFailure},
+		{"ES256 JWK holding a P-384 key", jose.ES256, ecKey, p384Key.Public(), jose.ErrCryptoFailure},
+		{"HS256 JWK holding an RSA key", jose.HS256, hmacKey, rsaKey.Public(), jose.ErrCryptoFailure},
+		{"RS256 JWK holding an HMAC secret", jose.RS256, rsaKey, hmacKey, jose.ErrCryptoFailure},
+		{"RS256 JWK holding an RSA private key", jose.RS256, rsaKey, rsaKey, jose.ErrUnsupportedKeyType},
+		{"ES256 JWK holding no key", jose.ES256, ecKey, nil, jose.ErrUnsupportedKeyType},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1087,6 +1090,50 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 				JWK:   &clerk.JSONWebKey{Key: tc.jwkKey, Algorithm: string(tc.alg)},
 			})
 			require.ErrorContains(t, err, "json web key cannot verify signing algorithm")
+			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
+}
+
+// Nil and empty keys skip our key check and must be rejected by go-jose
+// without panicking.
+func TestVerify_NilKeysAreRejected(t *testing.T) {
+	t.Parallel()
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	_, edKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name    string
+		alg     jose.SignatureAlgorithm
+		signKey any
+		jwkKey  any
+	}{
+		{"nil RSA key", jose.RS256, rsaKey, (*rsa.PublicKey)(nil)},
+		{"nil ECDSA key", jose.ES256, ecKey, (*ecdsa.PublicKey)(nil)},
+		{"nil go-jose JWK", jose.RS256, rsaKey, (*jose.JSONWebKey)(nil)},
+		{"empty Ed25519 key", jose.EdDSA, edKey, ed25519.PublicKey{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, (&jose.SignerOptions{}).WithType("JWT"))
+			require.NoError(t, err)
+			token, err := josejwt.Signed(signer).Claims(map[string]any{
+				"iss": "https://clerk.example.com",
+				"sub": "user_123",
+			}).Serialize()
+			require.NoError(t, err)
+
+			require.NotPanics(t, func() {
+				_, err = Verify(context.Background(), &VerifyParams{
+					Token: token,
+					JWK:   &clerk.JSONWebKey{Key: tc.jwkKey, Algorithm: string(tc.alg)},
+				})
+			})
+			require.Error(t, err)
 		})
 	}
 }
