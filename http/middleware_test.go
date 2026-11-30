@@ -15,12 +15,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/clerk/clerk-sdk-go/v3"
 	"github.com/clerk/clerk-sdk-go/v3/clerktest"
 	"github.com/clerk/clerk-sdk-go/v3/jwks"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1084,4 +1086,126 @@ func signJWT(t *testing.T, key crypto.Signer, claims any, kid string) string {
 	}
 	token, _ := clerktest.GenerateJWT(t, claims, clerktest.WithKID(kid), keyOpt)
 	return token
+}
+
+// generateES256JWT signs claims with ES256 by a new P-256 key, sets the
+// kid header, and returns the token and the public key.
+func generateES256JWT(t *testing.T, claims any, kid string) (string, crypto.PublicKey) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	return signJWT(t, key, claims, kid), key.Public()
+}
+
+func TestWithHeaderAuthorization_OverlappingRefreshesKeepNewerKeys(t *testing.T) {
+	const oldKID, newKID = "ins_abc", "ins_abc:ik_xyz"
+	oldToken, oldKey := clerktest.GenerateJWT(t, sessionClaims("user_rs256"), clerktest.WithKID(oldKID))
+	newToken, newKey := generateES256JWT(t, sessionClaims("user_es256"), newKID)
+	oldBody := clerktest.ConvertToJWKS(t, oldKey, oldKID)
+	newBody := clerktest.ConvertToJWKS(t, newKey, newKID)
+	oldStarted, releaseOld := make(chan struct{}), make(chan struct{})
+	finishOld := sync.OnceFunc(func() { close(releaseOld) })
+	var requests atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			close(oldStarted)
+			<-releaseOld
+			_, _ = w.Write(oldBody)
+		case 2:
+			_, _ = w.Write(newBody)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	t.Cleanup(api.Close)
+	t.Cleanup(finishOld)
+	client := jwks.NewClient(&clerk.ClientConfig{BackendConfig: clerk.BackendConfig{
+		HTTPClient: api.Client(),
+		URL:        &api.URL,
+		Key:        clerk.String("sk_test_" + t.Name()),
+	}})
+	handler := RequireHeaderAuthorization(JWKSClient(client))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	authorize := func(token string) int {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		return response.Code
+	}
+
+	oldStatus := make(chan int, 1)
+	go func() { oldStatus <- authorize(oldToken) }()
+	select {
+	case <-oldStarted:
+	case status := <-oldStatus:
+		t.Fatalf("older request never reached the API, status %d", status)
+	}
+	newStatus := authorize(newToken)
+	finishOld()
+	lateStatus := <-oldStatus
+	cachedStatus := authorize(newToken)
+
+	require.Equal(t, http.StatusNoContent, newStatus)
+	require.Equal(t, http.StatusUnauthorized, lateStatus)
+	require.Equal(t, http.StatusNoContent, cachedStatus)
+	require.Equal(t, int32(2), requests.Load())
+}
+
+func TestWithHeaderAuthorization_RefreshRequiresKeysArray(t *testing.T) {
+	const kid = "ins_abc"
+	token, key := clerktest.GenerateJWT(t, sessionClaims("user_123"), clerktest.WithKID(kid))
+	unknownToken, _ := generateES256JWT(t, sessionClaims("user_unknown"), "ins_abc:ik_unknown")
+	validBody := clerktest.ConvertToJWKS(t, key, kid)
+	for _, tc := range []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantCalls  int
+	}{
+		{"blank body", "", http.StatusOK, 2},
+		{"missing keys", `{}`, http.StatusOK, 2},
+		{"null body", `null`, http.StatusOK, 2},
+		{"null keys", `{"keys":null}`, http.StatusOK, 2},
+		{"empty keys", `{"keys":[]}`, http.StatusUnauthorized, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := &jwksServer{}
+			api.serve(validBody)
+			opts := []AuthorizationOption{JWKSClient(api.start(t))}
+			status, _ := authorize(t, opts, token)
+			require.Equal(t, http.StatusOK, status)
+
+			api.serve([]byte(tc.body))
+			status, _ = authorize(t, opts, unknownToken)
+			require.Equal(t, http.StatusUnauthorized, status)
+			api.fail(http.StatusServiceUnavailable)
+
+			status, _ = authorize(t, opts, token)
+			require.Equal(t, tc.wantStatus, status)
+			require.Equal(t, tc.wantCalls, api.totalRequests())
+		})
+	}
+}
+
+func TestWithHeaderAuthorization_DuplicateKIDKeepsFirstKey(t *testing.T) {
+	const kid = "ins_abc"
+	token, rsaKey := clerktest.GenerateJWT(t, sessionClaims("user_rs256"), clerktest.WithKID(kid))
+	_, ecKey := generateES256JWT(t, sessionClaims("user_es256"), kid)
+	body, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+		{Key: rsaKey, KeyID: kid, Algorithm: string(jose.RS256)},
+		{Key: ecKey, KeyID: kid, Algorithm: string(jose.ES256)},
+	}})
+	require.NoError(t, err)
+	api := &jwksServer{}
+	api.serve(body)
+	opts := []AuthorizationOption{JWKSClient(api.start(t))}
+
+	status, _ := authorize(t, opts, token)
+	require.Equal(t, http.StatusOK, status)
+	status, _ = authorize(t, opts, token)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, 1, api.totalRequests())
 }

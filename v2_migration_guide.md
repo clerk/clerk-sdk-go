@@ -357,10 +357,10 @@ if err != nil {
 }
 
 // Fetch the JSON web key for the token's kid.
-// It is advised to cache JSON web keys by kid, and fetch the key again
-// when a token has a kid you haven't cached: an instance can publish
-// several signing keys, such as an RSA key and an ES256 (P-256) key
-// under different kids, and a token can be signed with any of them.
+// Cache keys by the configured Clerk instance and kid. Fetch that
+// instance's JWKS again when a token has a kid you haven't cached.
+// An instance can publish several signing keys, such as an RSA key
+// and an ES256 (P-256) key under different kids.
 // A key you pin instead, such as the instance's "JWT public key",
 // verifies only tokens signed with its own algorithm.
 jwk, err := jwt.GetJSONWebKey(ctx, &jwt.GetJSONWebKeyParams{
