@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1189,6 +1190,32 @@ func TestWithHeaderAuthorization_RefreshRequiresKeysArray(t *testing.T) {
 			require.Equal(t, tc.wantCalls, api.totalRequests())
 		})
 	}
+}
+
+// A JWKS response with a null entry never replaces the cached keys, but
+// its other keys still verify the token that made the middleware fetch
+// it.
+func TestWithHeaderAuthorization_NullKeyStillServesOtherKeys(t *testing.T) {
+	cachedToken, cachedKey := clerktest.GenerateJWT(t, sessionClaims("user_cached"), clerktest.WithKID("ins_abc"))
+	newToken, newKey := clerktest.GenerateJWT(t, sessionClaims("user_new"), clerktest.WithKID("ins_new"))
+	api := &jwksServer{}
+	api.serve(clerktest.ConvertToJWKS(t, cachedKey, "ins_abc"))
+	opts := []AuthorizationOption{JWKSClient(api.start(t))}
+	status, _ := authorize(t, opts, cachedToken)
+	require.Equal(t, http.StatusOK, status)
+
+	withNull := strings.Replace(string(clerktest.ConvertToJWKS(t, newKey, "ins_new")), `"keys":[`, `"keys":[null,`, 1)
+	api.serve([]byte(withNull))
+	status, sub := authorize(t, opts, newToken)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, "user_new", sub)
+
+	api.fail(http.StatusServiceUnavailable)
+	status, _ = authorize(t, opts, cachedToken)
+	require.Equal(t, http.StatusOK, status, "the cached keys are kept")
+	status, _ = authorize(t, opts, newToken)
+	require.Equal(t, http.StatusUnauthorized, status, "the set with a null entry is not cached")
+	require.Equal(t, 3, api.totalRequests())
 }
 
 func TestWithHeaderAuthorization_DuplicateKIDKeepsFirstKey(t *testing.T) {

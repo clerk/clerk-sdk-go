@@ -139,12 +139,9 @@ func getJWK(ctx context.Context, jwksClient *jwks.Client, kid string, clock cler
 	if set == nil || set.Keys == nil {
 		return nil, fmt.Errorf("missing jwks keys array")
 	}
-	// A null entry means the response is malformed, so keep the cached
-	// keys instead of replacing them with a set that dropped some.
-	if slices.Contains(set.Keys, nil) {
-		return nil, fmt.Errorf("invalid jwks: null key")
-	}
-	if cache != nil {
+	// A null entry means the response is malformed, so it must not
+	// replace the cached keys. Its other keys still serve this request.
+	if cache != nil && !slices.Contains(set.Keys, nil) {
 		now := clock.Now().UTC()
 		cache.Set(scope, set, refreshID, now.Add(time.Hour))
 		if jwk := cache.Get(scope, kid, now); jwk != nil {
