@@ -117,6 +117,11 @@ func WithType(typ string) GenerateJWTOption {
 // WithRSAPrivateKey signs the JWT with key instead of generating a random RSA key.
 // Use with [ConvertToJWKS] so mock JWKS responses match the token signature.
 func WithRSAPrivateKey(key *rsa.PrivateKey) GenerateJWTOption {
+	// A nil *rsa.PrivateKey stored as a crypto.Signer is not a nil
+	// interface, so GenerateJWT would skip its random key and panic.
+	if key == nil {
+		return privateKeyOption{}
+	}
 	return privateKeyOption{key: key}
 }
 
@@ -125,6 +130,10 @@ func WithRSAPrivateKey(key *rsa.PrivateKey) GenerateJWTOption {
 // Use with [ConvertToJWKS] or [ConvertKeysToJWKS] so mock JWKS responses
 // match the token signature.
 func WithECDSAPrivateKey(key *ecdsa.PrivateKey) GenerateJWTOption {
+	// See WithRSAPrivateKey for why a nil key is dropped.
+	if key == nil {
+		return privateKeyOption{}
+	}
 	return privateKeyOption{key: key}
 }
 
