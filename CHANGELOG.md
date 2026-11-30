@@ -3,11 +3,11 @@
 ## Next release
 
 - Add `ResetDeviceTrust` to `session.RevokeParams` and `user.UpdateParams`. Set it to `true` to make Clerk forget the affected devices, so the user's next sign-in on them counts as a new device. `user.Update` accepts it only with a new `Password` or `PasswordDigest` and `SignOutOfOtherSessions` set to `true`.
-- Add support for session tokens signed with ES256 (ECDSA P-256), alongside RS256. An instance can publish several signing keys, such as an RSA key and a P-256 key under different kids (a P-256 key's kid has the form `ins_<instance id>:<key id>`), and a token can be signed with any of them. `jwt.Verify` and the `http` middleware verify an ES256 token against the instance's P-256 key from its JWKS. `jwt.Verify` also rejects a JWK whose key type or curve doesn't fit its `alg`, so an RSA key never verifies an ES256 token and a P-256 key never verifies an RS256 one.
-- `clerk.JSONWebKeyFromPEM` and the `http.JSONWebKey` option support P-256, P-384 and P-521 keys for ES256, ES384 and ES512, and Ed25519 keys for EdDSA. RSA keys use RS256. The middleware skips the JWKS fetch when you pin a key. To accept tokens signed by any of an instance's keys, verify against that instance's JWKS.
-- If you cache JSON web keys yourself for `jwt.Verify`, cache them by the configured Clerk instance and kid. Fetch that instance's JWKS again when a token has a kid you haven't cached, since an instance can publish multiple signing keys. The `http` middleware does this for you.
-- The `http` middleware's JWK cache now holds the instance's whole JWKS. A token whose kid isn't in the cached set makes the middleware fetch the JWKS once more before rejecting the token. The cache keeps the newest successful refresh, so removed keys stop being trusted once a refresh sees the change.
-- Add `clerktest.GenerateES256JWT`, `clerktest.SignJWT` and `clerktest.ConvertKeysToJWKS`. `clerktest.ConvertToJWKS` publishes an ECDSA key for ES256, ES384 or ES512, by its curve, and an Ed25519 key for EdDSA. Other keys are still published for RS256.
+- Add support for session tokens signed with ES256 (ECDSA P-256), alongside RS256. An instance can publish several signing keys, and `jwt.Verify` and the `http` middleware verify each token with the key its kid names in the instance's JWKS.
+- `clerk.JSONWebKeyFromPEM` and the `http.JSONWebKey` option now pick the algorithm from the key: ES256, ES384 or ES512 for a P-256, P-384 or P-521 key, and EdDSA for an Ed25519 key. RSA keys still use RS256. A pinned key only verifies tokens signed with its own algorithm, so to accept tokens signed by any of an instance's keys, verify against the instance's JWKS.
+- If you cache JSON web keys yourself for `jwt.Verify`, cache them by instance and kid, and fetch the JWKS again when a token has a kid you haven't cached. The `http` middleware does this for you.
+- The `http` middleware now caches the instance's whole JWKS, so it makes fewer requests to Clerk, and it stops trusting a key Clerk has removed the next time it refreshes the JWKS.
+- Add `clerktest.GenerateES256JWT`, `clerktest.SignJWT` and `clerktest.ConvertKeysToJWKS`. `clerktest.ConvertToJWKS` now publishes ECDSA and Ed25519 keys with their matching algorithm.
 
 ## 2.10.0
 
