@@ -1,6 +1,9 @@
 package clerk
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
@@ -34,7 +37,12 @@ func (k *JSONWebKey) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// JSONWebKeyFromPEM returns a JWK from an RSA key.
+// JSONWebKeyFromPEM returns a JWK from a PEM-encoded public key, such
+// as the instance's "JWT public key" in the Clerk Dashboard, or the
+// public half of a JWT template's custom signing key.
+// P-256, P-384 and P-521 keys get ES256, ES384 and ES512, respectively.
+// Ed25519 keys get EdDSA. Other keys keep the default RS256 label for
+// compatibility with earlier versions.
 func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 	block, _ := pem.Decode([]byte(key))
 	if block == nil {
@@ -45,13 +53,28 @@ func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 		return nil, fmt.Errorf("invalid key type, expected a public key")
 	}
 
-	rsaPublicKey, err := x509.ParsePKIXPublicKey(block.Bytes)
+	publicKey, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse public key: %w", err)
 	}
 
+	algorithm := jose.RS256
+	switch k := publicKey.(type) {
+	case *ecdsa.PublicKey:
+		switch k.Curve {
+		case elliptic.P256():
+			algorithm = jose.ES256
+		case elliptic.P384():
+			algorithm = jose.ES384
+		case elliptic.P521():
+			algorithm = jose.ES512
+		}
+	case ed25519.PublicKey:
+		algorithm = jose.EdDSA
+	}
+
 	return &JSONWebKey{
-		Key:       rsaPublicKey,
-		Algorithm: "RS256",
+		Key:       publicKey,
+		Algorithm: string(algorithm),
 	}, nil
 }

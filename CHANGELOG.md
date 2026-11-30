@@ -3,6 +3,11 @@
 ## Next release
 
 - Add `ResetDeviceTrust` to `session.RevokeParams` and `user.UpdateParams`. Set it to `true` to make Clerk forget the affected devices, so the user's next sign-in on them counts as a new device. `user.Update` accepts it only with a new `Password` or `PasswordDigest` and `SignOutOfOtherSessions` set to `true`.
+- Add support for session tokens signed with ES256 (ECDSA P-256), alongside RS256. An instance can publish several signing keys, and `jwt.Verify` and the `http` middleware verify each token with the key its kid names in the instance's JWKS.
+- `clerk.JSONWebKeyFromPEM` and the `http.JSONWebKey` option now pick the algorithm from the key: ES256, ES384 or ES512 for a P-256, P-384 or P-521 key, and EdDSA for an Ed25519 key. RSA keys still use RS256. A pinned key only verifies tokens signed with its own algorithm, so to accept tokens signed by any of an instance's keys, verify against the instance's JWKS.
+- If you cache JSON web keys yourself for `jwt.Verify`, cache them by instance and kid, and fetch the JWKS again when a token has a kid you haven't cached. The `http` middleware does this for you.
+- The `http` middleware now caches the instance's whole JWKS, so it makes fewer requests to Clerk, and it stops trusting a key Clerk has removed the next time it refreshes the JWKS.
+- Add `clerktest.GenerateES256JWT`, `clerktest.SignJWT` and `clerktest.ConvertKeysToJWKS`. `clerktest.ConvertToJWKS` now publishes ECDSA and Ed25519 keys with their matching algorithm.
 
 ## 2.10.0
 

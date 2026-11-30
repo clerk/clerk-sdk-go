@@ -4,6 +4,10 @@ package jwt
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rsa"
 	"fmt"
 	"math/big"
 	"strings"
@@ -38,6 +42,8 @@ type VerifyParams struct {
 	Token string
 	// JWK is the custom JSON Web Key that will be used to verify the
 	// Token with.
+	// If JWK.Key is a go-jose JSONWebKeySet value or pointer, the token's
+	// kid selects the key within the set.
 	// If the JWK parameter is provided, the Verify method won't
 	// fetch the JSON Web Key Set and there's no need to provide
 	// the JWKSClient parameter.
@@ -99,10 +105,11 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 	if len(parsedToken.Headers) == 0 {
 		return nil, fmt.Errorf("missing JWT headers")
 	}
+	header := parsedToken.Headers[0]
 	jwk := params.JWK
 	if jwk == nil {
 		jwk, err = GetJSONWebKey(ctx, &GetJSONWebKeyParams{
-			KeyID:      parsedToken.Headers[0].KeyID,
+			KeyID:      header.KeyID,
 			JWKSClient: params.JWKSClient,
 		})
 		if err != nil {
@@ -113,8 +120,29 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		return nil, fmt.Errorf("missing json web key, need to set JWK in the params")
 	}
 
-	if parsedToken.Headers[0].Algorithm != jwk.Algorithm {
+	// The JWK decides the algorithm. The token's alg header must match
+	// the JWK's alg, and the key itself must be of a type that can verify
+	// that algorithm, so the header alone can never pick how the token is
+	// verified.
+	if header.Algorithm != jwk.Algorithm {
 		return nil, fmt.Errorf("invalid signing algorithm %s", jwk.Algorithm)
+	}
+	key := jwk.Key
+	if set, ok := key.(jose.JSONWebKeySet); ok {
+		key = &set
+	}
+	if set, ok := key.(*jose.JSONWebKeySet); ok {
+		if set == nil || header.KeyID == "" {
+			return nil, jose.ErrJWKSKidNotFound
+		}
+		matches := set.Key(header.KeyID)
+		if len(matches) == 0 {
+			return nil, jose.ErrJWKSKidNotFound
+		}
+		key = matches[0].Key
+	}
+	if !isKeyCompatibleWithAlgorithm(key, jose.SignatureAlgorithm(jwk.Algorithm)) {
+		return nil, fmt.Errorf("json web key cannot verify signing algorithm %s", jwk.Algorithm)
 	}
 
 	claims := &clerk.SessionClaims{}
@@ -124,7 +152,7 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		claims.Custom = params.CustomClaimsConstructor(ctx)
 		allClaims = append(allClaims, claims.Custom)
 	}
-	err = parsedToken.Claims(jwk.Key, allClaims...)
+	err = parsedToken.Claims(key, allClaims...)
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +187,49 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 	}
 
 	return claims, nil
+}
+
+// isKeyCompatibleWithAlgorithm reports whether key is of the type, and
+// for ECDSA on the curve, that alg requires. An RSA key never verifies
+// an ES256 token, and an EC key never verifies an RS256 one.
+func isKeyCompatibleWithAlgorithm(key any, alg jose.SignatureAlgorithm) bool {
+	switch k := key.(type) {
+	case *rsa.PublicKey:
+		if k == nil {
+			return false
+		}
+		switch alg {
+		case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
+			return true
+		}
+	case *ecdsa.PublicKey:
+		if k == nil {
+			return false
+		}
+		switch alg {
+		case jose.ES256:
+			return k.Curve == elliptic.P256()
+		case jose.ES384:
+			return k.Curve == elliptic.P384()
+		case jose.ES512:
+			return k.Curve == elliptic.P521()
+		}
+	case ed25519.PublicKey:
+		return alg == jose.EdDSA
+	case []byte:
+		switch alg {
+		case jose.HS256, jose.HS384, jose.HS512:
+			return true
+		}
+	case jose.JSONWebKey:
+		return isKeyCompatibleWithAlgorithm(k.Key, alg)
+	case *jose.JSONWebKey:
+		return k != nil && isKeyCompatibleWithAlgorithm(k.Key, alg)
+	case jose.OpaqueVerifier:
+		// A caller-supplied verifier receives the algorithm and decides.
+		return true
+	}
+	return false
 }
 
 func extractOrganizationPermissions(claims *version2Claims) []string {
