@@ -4,12 +4,16 @@ package clerktest
 import (
 	"bytes"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -73,7 +77,7 @@ type GenerateJWTOption interface {
 }
 
 type generateJWTState struct {
-	priv       *rsa.PrivateKey
+	priv       crypto.Signer
 	signerOpts *jose.SignerOptions
 }
 
@@ -85,11 +89,11 @@ func (o jwtSignerOption) applyToGenerateJWT(s *generateJWTState) {
 	o.f(s.signerOpts)
 }
 
-type rsaPrivateKeyOption struct {
-	key *rsa.PrivateKey
+type privateKeyOption struct {
+	key crypto.Signer
 }
 
-func (o rsaPrivateKeyOption) applyToGenerateJWT(s *generateJWTState) {
+func (o privateKeyOption) applyToGenerateJWT(s *generateJWTState) {
 	s.priv = o.key
 }
 
@@ -113,27 +117,79 @@ func WithType(typ string) GenerateJWTOption {
 // WithRSAPrivateKey signs the JWT with key instead of generating a random RSA key.
 // Use with [ConvertToJWKS] so mock JWKS responses match the token signature.
 func WithRSAPrivateKey(key *rsa.PrivateKey) GenerateJWTOption {
-	return rsaPrivateKeyOption{key: key}
+	// Avoid storing a typed nil in the crypto.Signer interface, which
+	// would bypass GenerateJWT's random key fallback and panic.
+	if key == nil {
+		return privateKeyOption{}
+	}
+	return privateKeyOption{key: key}
 }
 
-// ConvertToJWKS returns JSON for a JWKS document containing one RSA key,
-// suitable for mocking a Clerk GET /jwks response.
+// WithECDSAPrivateKey signs the JWT with ES256 using key (which must use
+// the P-256 curve) instead of generating a random RSA key.
+// Use with [ConvertToJWKS] or [ConvertKeysToJWKS] so mock JWKS responses
+// match the token signature.
+func WithECDSAPrivateKey(key *ecdsa.PrivateKey) GenerateJWTOption {
+	// See WithRSAPrivateKey for why a nil pointer is treated as unset.
+	if key == nil {
+		return privateKeyOption{}
+	}
+	return privateKeyOption{key: key}
+}
+
+// ConvertToJWKS marshals a single public key into a JWKS JSON document
+// suitable for mocking Clerk's GET /jwks endpoint.
+// ECDSA keys use ES256, ES384, or ES512 based on their curve, Ed25519
+// keys use EdDSA, and RSA or other keys default to RS256.
 func ConvertToJWKS(tb testing.TB, pubKey crypto.PublicKey, kid string) []byte {
 	tb.Helper()
-	jwk := jose.JSONWebKey{
-		Key:       pubKey,
-		KeyID:     kid,
-		Algorithm: string(jose.RS256),
-		Use:       "sig",
+	return ConvertKeysToJWKS(tb, map[string]crypto.PublicKey{kid: pubKey})
+}
+
+// ConvertKeysToJWKS marshals a map of kid to public key into a JWKS JSON
+// document (sorted by kid), suitable for mocking an instance with
+// multiple signing keys. Key algorithms follow the same rules as
+// [ConvertToJWKS].
+func ConvertKeysToJWKS(tb testing.TB, keys map[string]crypto.PublicKey) []byte {
+	tb.Helper()
+	kids := make([]string, 0, len(keys))
+	for kid := range keys {
+		kids = append(kids, kid)
 	}
-	keySet := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{jwk}}
+	sort.Strings(kids)
+
+	keySet := jose.JSONWebKeySet{Keys: make([]jose.JSONWebKey, 0, len(keys))}
+	for _, kid := range kids {
+		// Match clerk.JSONWebKeyFromPEM, defaulting other key types to RS256.
+		alg := jose.RS256
+		switch k := keys[kid].(type) {
+		case *ecdsa.PublicKey:
+			switch k.Curve {
+			case elliptic.P256():
+				alg = jose.ES256
+			case elliptic.P384():
+				alg = jose.ES384
+			case elliptic.P521():
+				alg = jose.ES512
+			}
+		case ed25519.PublicKey:
+			alg = jose.EdDSA
+		}
+		keySet.Keys = append(keySet.Keys, jose.JSONWebKey{
+			Key:       keys[kid],
+			KeyID:     kid,
+			Algorithm: string(alg),
+			Use:       "sig",
+		})
+	}
 	raw, err := json.Marshal(keySet)
 	require.NoError(tb, err)
 	return raw
 }
 
-// GenerateJWT creates a JSON web token with the provided claims
-// and customized by the given options.
+// GenerateJWT creates a JSON Web Token with the provided claims and
+// options. Unless a signing key option is passed, it generates a random
+// RSA key and signs with RS256.
 func GenerateJWT(t *testing.T, claims any, opts ...GenerateJWTOption) (string, crypto.PublicKey) {
 	t.Helper()
 
@@ -143,24 +199,36 @@ func GenerateJWT(t *testing.T, claims any, opts ...GenerateJWTOption) (string, c
 		opt.applyToGenerateJWT(s)
 	}
 
-	var privKey *rsa.PrivateKey
-	var err error
-	if s.priv != nil {
-		privKey = s.priv
-	} else {
-		privKey, err = rsa.GenerateKey(rand.Reader, 2048)
+	privKey := s.priv
+	if privKey == nil {
+		rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 		require.NoError(t, err)
+		privKey = rsaKey
 	}
 
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: privKey}, s.signerOpts)
+	alg := signatureAlgorithm(t, privKey.Public())
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: alg, Key: privKey}, s.signerOpts)
 	require.NoError(t, err)
 
-	builder := jwt.Signed(signer)
-	builder = builder.Claims(claims)
-	token, err := builder.Serialize()
+	token, err := jwt.Signed(signer).Claims(claims).Serialize()
 	require.NoError(t, err)
 
 	return token, privKey.Public()
+}
+
+// signatureAlgorithm returns the JWT signing algorithm for pubKey
+// (RS256 for RSA, ES256 for ECDSA P-256).
+func signatureAlgorithm(tb testing.TB, pubKey crypto.PublicKey) jose.SignatureAlgorithm {
+	tb.Helper()
+	switch k := pubKey.(type) {
+	case *rsa.PublicKey:
+		return jose.RS256
+	case *ecdsa.PublicKey:
+		require.Equal(tb, elliptic.P256(), k.Curve, "only P-256 EC keys are supported")
+		return jose.ES256
+	}
+	require.Failf(tb, "unsupported key type", "%T, expected an RSA or ECDSA P-256 key", pubKey)
+	return ""
 }
 
 // Clock provides a test clock which can be manually advanced through time.
