@@ -356,9 +356,13 @@ if err != nil {
     panic(err)
 }
 
-// Fetch the JSON web key for your instance.
-// It is advised to cache the JSON web key until your instance secret
-// key changes.
+// Fetch the JSON web key for the token's kid.
+// It is advised to cache JSON web keys by kid, and fetch the key again
+// when a token has a kid you haven't cached: an instance can publish
+// several signing keys, such as an RSA key and an ES256 (P-256) key
+// under different kids, and a token can be signed with any of them.
+// A key you pin instead, such as the instance's "JWT public key",
+// verifies only tokens signed with its own algorithm.
 jwk, err := jwt.GetJSONWebKey(ctx, &jwt.GetJSONWebKeyParams{
     KeyID: decoded.KeyID,
 })
