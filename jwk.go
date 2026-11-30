@@ -2,8 +2,8 @@ package clerk
 
 import (
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
-	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
@@ -40,9 +40,9 @@ func (k *JSONWebKey) UnmarshalJSON(data []byte) error {
 // JSONWebKeyFromPEM returns a JWK from a PEM-encoded public key, such
 // as the instance's "JWT public key" in the Clerk Dashboard, or the
 // public half of a JWT template's custom signing key.
-// An RSA key gets the RS256 algorithm. An ECDSA key gets ES256, ES384
-// or ES512 for the P-256, P-384 or P-521 curve, since JWT templates can
-// be signed with any of them. Any other key type is rejected.
+// P-256, P-384 and P-521 keys get ES256, ES384 and ES512, respectively.
+// Ed25519 keys get EdDSA. Other keys keep the default RS256 label for
+// compatibility with earlier versions.
 func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 	block, _ := pem.Decode([]byte(key))
 	if block == nil {
@@ -58,10 +58,8 @@ func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 		return nil, fmt.Errorf("failed to parse public key: %w", err)
 	}
 
-	var algorithm jose.SignatureAlgorithm
+	algorithm := jose.RS256
 	switch k := publicKey.(type) {
-	case *rsa.PublicKey:
-		algorithm = jose.RS256
 	case *ecdsa.PublicKey:
 		switch k.Curve {
 		case elliptic.P256():
@@ -70,11 +68,9 @@ func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 			algorithm = jose.ES384
 		case elliptic.P521():
 			algorithm = jose.ES512
-		default:
-			return nil, fmt.Errorf("unsupported elliptic curve %s, expected P-256, P-384 or P-521", k.Curve.Params().Name)
 		}
-	default:
-		return nil, fmt.Errorf("unsupported public key type %T, expected an RSA or ECDSA key", publicKey)
+	case ed25519.PublicKey:
+		algorithm = jose.EdDSA
 	}
 
 	return &JSONWebKey{
