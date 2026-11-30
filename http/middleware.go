@@ -340,9 +340,9 @@ func ExpectedJWTHeaderType(typ string) AuthorizationOption {
 
 // JSONWebKey allows to provide a custom JSON Web Key (JWK) based on
 // which the authorization JWT will be verified.
-// The key is a PEM-encoded RSA or ECDSA P-256 public key, with or without
-// the PEM header and footer. An RSA key verifies RS256 tokens and a P-256
-// key verifies ES256 tokens.
+// The key is a PEM-encoded RSA or ECDSA public key, with or without the
+// PEM header and footer. An RSA key verifies RS256 tokens, and a P-256,
+// P-384 or P-521 key verifies ES256, ES384 or ES512 tokens.
 // When verifying the authorization JWT without a custom key, the JSON
 // Web Key Set will be fetched from the Clerk API and cached for one hour,
 // then fetched again from the Clerk API. A token whose kid is not in the

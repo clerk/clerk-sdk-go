@@ -38,9 +38,11 @@ func (k *JSONWebKey) UnmarshalJSON(data []byte) error {
 }
 
 // JSONWebKeyFromPEM returns a JWK from a PEM-encoded public key, such
-// as the instance's "JWT public key" in the Clerk Dashboard.
-// An RSA key gets the RS256 algorithm and an ECDSA P-256 key gets the
-// ES256 algorithm. Any other key type is rejected.
+// as the instance's "JWT public key" in the Clerk Dashboard, or the
+// public half of a JWT template's custom signing key.
+// An RSA key gets the RS256 algorithm. An ECDSA key gets ES256, ES384
+// or ES512 for the P-256, P-384 or P-521 curve, since JWT templates can
+// be signed with any of them. Any other key type is rejected.
 func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 	block, _ := pem.Decode([]byte(key))
 	if block == nil {
@@ -61,12 +63,18 @@ func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 	case *rsa.PublicKey:
 		algorithm = jose.RS256
 	case *ecdsa.PublicKey:
-		if k.Curve != elliptic.P256() {
-			return nil, fmt.Errorf("unsupported elliptic curve %s, expected P-256", k.Curve.Params().Name)
+		switch k.Curve {
+		case elliptic.P256():
+			algorithm = jose.ES256
+		case elliptic.P384():
+			algorithm = jose.ES384
+		case elliptic.P521():
+			algorithm = jose.ES512
+		default:
+			return nil, fmt.Errorf("unsupported elliptic curve %s, expected P-256, P-384 or P-521", k.Curve.Params().Name)
 		}
-		algorithm = jose.ES256
 	default:
-		return nil, fmt.Errorf("unsupported public key type %T, expected an RSA or ECDSA P-256 key", publicKey)
+		return nil, fmt.Errorf("unsupported public key type %T, expected an RSA or ECDSA key", publicKey)
 	}
 
 	return &JSONWebKey{
