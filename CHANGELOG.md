@@ -2,7 +2,7 @@
 
 ## Next release
 
-TODO
+- Fix the `http` middleware dropping cached keys when a JWKS response contains a `null` entry.
 
 ## 2.11.0
 
