@@ -3,6 +3,7 @@
 ## Next release
 
 - Fix the `http` middleware dropping cached keys when a JWKS response contains a `null` entry.
+- Fix `jwt.Verify` errors not matching `jose.ErrCryptoFailure` or `jose.ErrUnsupportedKeyType` with `errors.Is` when a key doesn't match its algorithm or isn't supported.
 
 ## 2.11.0
 

@@ -141,8 +141,8 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		}
 		key = matches[0].Key
 	}
-	if !isKeyCompatibleWithAlgorithm(key, jose.SignatureAlgorithm(jwk.Algorithm)) {
-		return nil, fmt.Errorf("json web key cannot verify signing algorithm %s", jwk.Algorithm)
+	if err := checkKeyFitsAlgorithm(key, jose.SignatureAlgorithm(jwk.Algorithm)); err != nil {
+		return nil, fmt.Errorf("json web key cannot verify signing algorithm %s: %w", jwk.Algorithm, err)
 	}
 
 	claims := &clerk.SessionClaims{}
@@ -189,47 +189,54 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 	return claims, nil
 }
 
-// isKeyCompatibleWithAlgorithm reports whether key is of the type, and
-// for ECDSA on the curve, that alg requires. An RSA key never verifies
-// an ES256 token, and an EC key never verifies an RS256 one.
-func isKeyCompatibleWithAlgorithm(key any, alg jose.SignatureAlgorithm) bool {
+// checkKeyFitsAlgorithm checks that key can verify tokens signed with
+// alg (including the curve for ECDSA keys). It returns the same error
+// go-jose would (jose.ErrUnsupportedKeyType or jose.ErrCryptoFailure)
+// so callers checking with errors.Is still match. Nil and empty keys
+// are left for go-jose to reject with its own error.
+func checkKeyFitsAlgorithm(key any, alg jose.SignatureAlgorithm) error {
 	switch k := key.(type) {
 	case *rsa.PublicKey:
 		if k == nil {
-			return false
+			return nil
 		}
 		switch alg {
 		case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
-			return true
+			return nil
 		}
 	case *ecdsa.PublicKey:
 		if k == nil {
-			return false
+			return nil
 		}
-		switch alg {
-		case jose.ES256:
-			return k.Curve == elliptic.P256()
-		case jose.ES384:
-			return k.Curve == elliptic.P384()
-		case jose.ES512:
-			return k.Curve == elliptic.P521()
+		switch {
+		case alg == jose.ES256 && k.Curve == elliptic.P256(),
+			alg == jose.ES384 && k.Curve == elliptic.P384(),
+			alg == jose.ES512 && k.Curve == elliptic.P521():
+			return nil
 		}
 	case ed25519.PublicKey:
-		return alg == jose.EdDSA
+		if alg == jose.EdDSA || len(k) == 0 {
+			return nil
+		}
 	case []byte:
 		switch alg {
 		case jose.HS256, jose.HS384, jose.HS512:
-			return true
+			return nil
 		}
 	case jose.JSONWebKey:
-		return isKeyCompatibleWithAlgorithm(k.Key, alg)
+		return checkKeyFitsAlgorithm(k.Key, alg)
 	case *jose.JSONWebKey:
-		return k != nil && isKeyCompatibleWithAlgorithm(k.Key, alg)
+		if k == nil {
+			return nil
+		}
+		return checkKeyFitsAlgorithm(k.Key, alg)
 	case jose.OpaqueVerifier:
 		// A caller-supplied verifier receives the algorithm and decides.
-		return true
+		return nil
+	default:
+		return jose.ErrUnsupportedKeyType
 	}
-	return false
+	return jose.ErrCryptoFailure
 }
 
 func extractOrganizationPermissions(claims *version2Claims) []string {
