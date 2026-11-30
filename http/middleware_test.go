@@ -1169,6 +1169,7 @@ func TestWithHeaderAuthorization_RefreshRequiresKeysArray(t *testing.T) {
 		{"missing keys", `{}`, http.StatusOK, 2},
 		{"null body", `null`, http.StatusOK, 2},
 		{"null keys", `{"keys":null}`, http.StatusOK, 2},
+		{"null key", `{"keys":[null]}`, http.StatusOK, 2},
 		{"empty keys", `{"keys":[]}`, http.StatusUnauthorized, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
