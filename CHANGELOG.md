@@ -7,7 +7,7 @@
 - `clerk.JSONWebKeyFromPEM` and the `http.JSONWebKey` option support P-256, P-384 and P-521 keys for ES256, ES384 and ES512, and Ed25519 keys for EdDSA. RSA keys use RS256. The middleware skips the JWKS fetch when you pin a key. To accept tokens signed by any of an instance's keys, verify against that instance's JWKS.
 - If you cache JSON web keys yourself for `jwt.Verify`, cache them by the configured Clerk instance and kid. Fetch that instance's JWKS again when a token has a kid you haven't cached, since an instance can publish multiple signing keys. The `http` middleware does this for you.
 - The `http` middleware's JWK cache now holds the instance's whole JWKS. A token whose kid isn't in the cached set makes the middleware fetch the JWKS once more before rejecting the token. The cache keeps the newest successful refresh, so removed keys stop being trusted once a refresh sees the change.
-- Add `clerktest.GenerateES256JWT`, `clerktest.SignJWT` and `clerktest.ConvertKeysToJWKS`. `clerktest.ConvertToJWKS` publishes a P-256 key for ES256, and now fails the test for a key that is neither RSA nor P-256.
+- Add `clerktest.GenerateES256JWT`, `clerktest.SignJWT` and `clerktest.ConvertKeysToJWKS`. `clerktest.ConvertToJWKS` publishes an ECDSA key for ES256, ES384 or ES512, by its curve, and an Ed25519 key for EdDSA. Other keys are still published for RS256.
 
 ## 2.10.0
 
