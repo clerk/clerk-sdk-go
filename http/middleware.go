@@ -108,11 +108,10 @@ func defaultAuthorizationJWTExtractor(r *http.Request) string {
 	return strings.TrimPrefix(authorization, "Bearer ")
 }
 
-// Retrieve the JSON web key for the provided token from the JWKS set.
-// Tries the cached set first. If there's no cached set, the cached set
-// has expired, or it holds no key with this kid, it fetches the JWK set
-// from the API once. The cache keeps the newest successful refresh so
-// an older refresh cannot undo a newer one.
+// getJWK returns the JSON Web Key matching kid from the instance's JWKS.
+// It checks the cached JWKS first. If the cache is empty, expired, or
+// missing kid, it fetches the JWKS from the API once. Concurrent
+// refreshes are ordered so an older response cannot overwrite a newer one.
 func getJWK(ctx context.Context, jwksClient *jwks.Client, kid string, clock clerk.Clock) (*clerk.JSONWebKey, error) {
 	if kid == "" {
 		return nil, fmt.Errorf("missing jwt kid header claim")
@@ -339,23 +338,20 @@ func ExpectedJWTHeaderType(typ string) AuthorizationOption {
 	}
 }
 
-// JSONWebKey allows to provide a custom JSON Web Key (JWK) based on
-// which the authorization JWT will be verified.
-// The key is a PEM-encoded public key, with or without the PEM header
-// and footer. RSA keys verify RS256 tokens. P-256, P-384 and P-521 keys
-// verify ES256, ES384 and ES512 tokens, respectively. Ed25519 keys
-// verify EdDSA tokens.
-// When verifying the authorization JWT without a custom key, the JSON
-// Web Key Set will be fetched from the Clerk API and cached for one hour,
-// then fetched again from the Clerk API. A token whose kid is not in the
-// cached set makes the set get fetched again right away.
-// Passing a custom JSON Web Key means that no request to fetch JSON
-// web keys will be made, and the key verifies only tokens signed with
-// its own algorithm: an RSA key rejects every ES256 token, and a P-256
-// key every RS256 token. To accept tokens signed by any of an
-// instance's keys, verify against the instance's JSON Web Key Set
-// instead. It's the caller's responsibility to refresh the JWK when
-// keys are rolled.
+// JSONWebKey configures a pinned PEM-encoded public key (with or without
+// the PEM header and footer) used to verify authorization JWTs.
+//
+// The algorithm is inferred from the key type: RS256 for RSA, ES256,
+// ES384, or ES512 for ECDSA P-256, P-384, or P-521, and EdDSA for
+// Ed25519. A pinned key verifies only tokens signed with its own
+// algorithm and never fetches the JWKS from the Clerk API. It is the
+// caller's responsibility to update the key when keys rotate.
+//
+// Without this option, the middleware fetches the instance's JWKS from
+// the Clerk API, caches it for one hour, and refetches immediately if a
+// token carries a kid not in the cached set. Omit this option if your
+// instance signs tokens with multiple keys (for example, both RS256 and
+// ES256).
 func JSONWebKey(key string) AuthorizationOption {
 	return func(params *AuthorizationParams) error {
 		// From the Clerk docs: "Note that the JWT Verification key is not in
@@ -386,24 +382,22 @@ func JWKSClient(client *jwks.Client) AuthorizationOption {
 	}
 }
 
-// A cache to store JSON Web Key sets, one per Clerk instance.
+// jwkCache stores fetched JSON Web Key Sets, keyed by Clerk instance scope.
 type jwkCache struct {
 	mu              sync.RWMutex
 	entries         map[string]*cacheEntry
 	refreshSequence atomic.Uint64
 }
 
-// Each entry in the JWK cache holds the keys of one fetched JSON Web
-// Key Set, by kid, and an expiration date.
+// cacheEntry holds the keys from a single JWKS fetch, indexed by kid.
 type cacheEntry struct {
 	keys      map[string]*clerk.JSONWebKey
 	expiresAt time.Time
 	refreshID uint64
 }
 
-// Get returns the JSON Web Key with the provided kid from the set
-// cached for scope, or nil if there is no such key or the set has
-// expired at t.
+// Get returns the cached key for scope and kid, or nil if the entry is
+// missing, expired at t, or does not contain kid.
 func (c *jwkCache) Get(scope, kid string, t time.Time) *clerk.JSONWebKey {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -414,14 +408,14 @@ func (c *jwkCache) Get(scope, kid string, t time.Time) *clerk.JSONWebKey {
 	return entry.keys[kid]
 }
 
-// Set replaces the cached keys, and expires them an hour after now,
-// unless a later refresh has already succeeded for this scope. A set
-// with a null entry is malformed, so it must not remove keys: it adds
-// its keys to a live entry instead, keeping that entry's keys and
-// expiry.
+// Set stores the keys from set under scope with a one-hour expiry,
+// ignoring responses from refreshes older than the latest stored refresh.
+// If set contains a null entry (malformed response) and a live entry
+// exists, existing cached keys and their expiry are preserved while any
+// new valid keys from set are added.
 func (c *jwkCache) Set(scope string, set *clerk.JSONWebKeySet, refreshID uint64, now time.Time) {
 	keys := make(map[string]*clerk.JSONWebKey, len(set.Keys))
-	// Keep the first match so cache hits agree with direct lookups.
+	// Keep the first key for each kid so cache hits match linear lookup.
 	for _, k := range set.Keys {
 		if k != nil && k.KeyID != "" && keys[k.KeyID] == nil {
 			keys[k.KeyID] = k

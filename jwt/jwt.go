@@ -42,8 +42,8 @@ type VerifyParams struct {
 	Token string
 	// JWK is the custom JSON Web Key that will be used to verify the
 	// Token with.
-	// If JWK.Key is a go-jose JSONWebKeySet value or pointer, the token's
-	// kid selects the key within the set.
+	// If JWK.Key is a jose.JSONWebKeySet (value or pointer), Verify picks
+	// the key matching the token's kid from the set.
 	// If the JWK parameter is provided, the Verify method won't
 	// fetch the JSON Web Key Set and there's no need to provide
 	// the JWKSClient parameter.
@@ -139,10 +139,8 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		return nil, fmt.Errorf("missing json web key, need to set JWK in the params")
 	}
 
-	// The JWK decides the algorithm. The token's alg header must match
-	// the JWK's alg, and the key itself must be of a type that can verify
-	// that algorithm, so the header alone can never pick how the token is
-	// verified.
+	// Let the JWK decide the algorithm, not the token header. Both the
+	// token's alg header and the underlying key type must match jwk.Algorithm.
 	if header.Algorithm != jwk.Algorithm {
 		return nil, fmt.Errorf("invalid signing algorithm %s", jwk.Algorithm)
 	}
@@ -208,14 +206,13 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 	return claims, nil
 }
 
-// checkKeyFitsAlgorithm returns an error unless key is of the type, and
-// for ECDSA on the curve, that alg requires. An RSA key never verifies
-// an ES256 token, and an EC key never verifies an RS256 one.
-// The error is the one go-jose returns for the same key, so callers can
-// keep matching it with errors.Is: jose.ErrUnsupportedKeyType for a key
-// type go-jose can't verify with, and jose.ErrCryptoFailure for a key
-// that can't verify alg. A nil or empty key passes, and go-jose rejects
-// it with its own error.
+// checkKeyFitsAlgorithm verifies that key has the right type (and curve,
+// for ECDSA) to verify signatures for alg.
+//
+// It returns jose.ErrUnsupportedKeyType for unsupported key types and
+// jose.ErrCryptoFailure when the key does not match alg, so callers can
+// match errors from go-jose with errors.Is. Nil or empty keys of accepted
+// types pass through so go-jose returns its own error.
 func checkKeyFitsAlgorithm(key any, alg jose.SignatureAlgorithm) error {
 	switch k := key.(type) {
 	case *rsa.PublicKey:
@@ -253,7 +250,7 @@ func checkKeyFitsAlgorithm(key any, alg jose.SignatureAlgorithm) error {
 		}
 		return checkKeyFitsAlgorithm(k.Key, alg)
 	case jose.OpaqueVerifier:
-		// A caller-supplied verifier receives the algorithm and decides.
+		// Custom verifiers receive the algorithm and enforce compatibility themselves.
 		return nil
 	default:
 		return jose.ErrUnsupportedKeyType

@@ -50,8 +50,7 @@ func TestConvertToJWKS_AlgorithmComesFromTheKey(t *testing.T) {
 	}
 }
 
-// A nil key means no key was given, so GenerateJWT signs with a random
-// RSA key.
+// Passing a nil key option falls back to generating a random RSA key.
 func TestGenerateJWT_NilPrivateKeyUsesRandomRSAKey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

@@ -1021,9 +1021,8 @@ func TestVerify_CallerSuppliedKeySet(t *testing.T) {
 	}
 }
 
-// An instance can publish several signing keys: here an RSA key under the
-// bare instance ID and a P-256 key under a composite "ins_<id>:<key id>"
-// kid.
+// An instance can publish multiple signing keys at once, such as an RSA
+// key under the instance ID and a P-256 key under "ins_<id>:<key id>".
 func TestVerify_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	t.Parallel()
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
@@ -1131,10 +1130,9 @@ func TestVerify_AlgNoneIsRejected(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A JWK whose alg doesn't fit its key type, as a hand-built or tampered
-// JWK might, must not verify anything: the key type decides too. The
-// error still wraps the one go-jose returns for the same key, so callers
-// can match it with errors.Is.
+// Reject a JWK whose algorithm does not match its key type (for example,
+// a hand-built or tampered JWK), while wrapping the go-jose sentinel
+// error so callers can match it with errors.Is.
 func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 	t.Parallel()
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -1180,8 +1178,8 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 	}
 }
 
-// A nil or empty key of a type go-jose accepts gets past the key check,
-// and go-jose must reject it rather than panic.
+// Nil or empty keys of accepted types pass checkKeyFitsAlgorithm and
+// must return an error from go-jose instead of panicking.
 func TestVerify_NilKeysAreRejected(t *testing.T) {
 	t.Parallel()
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -1253,8 +1251,8 @@ func TestVerify_ES256_PEMKey(t *testing.T) {
 	require.ErrorContains(t, err, "invalid signing algorithm")
 }
 
-// signJWT signs claims with key, with RS256 for an RSA key and ES256 for
-// a P-256 key, and sets the kid header.
+// signJWT signs claims using RS256 for an RSA key or ES256 for a P-256
+// key, and sets the kid header.
 func signJWT(t *testing.T, key crypto.Signer, claims any, kid string) string {
 	t.Helper()
 	var keyOpt clerktest.GenerateJWTOption
@@ -1270,9 +1268,8 @@ func signJWT(t *testing.T, key crypto.Signer, claims any, kid string) string {
 	return token
 }
 
-// A JWKS key's alg can't make a key verify what its curve can't: a P-384
-// key published with "alg":"ES256" is unmarshalled from the JWKS JSON
-// and then rejected for an ES256 token.
+// A JWKS entry claiming "alg":"ES256" with a P-384 key must be rejected
+// when verifying an ES256 token.
 func TestVerify_JWKSKeyOnWrongCurveIsRejected(t *testing.T) {
 	t.Parallel()
 	const kid = "ins_abc:ik_xyz"

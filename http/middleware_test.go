@@ -775,20 +775,20 @@ func TestNeedsSessionReverification_NoFactorVerificationAge(t *testing.T) {
 	}
 }
 
-// jwksServer mocks a Clerk API whose JWKS can change between requests,
-// and counts every request made to it.
+// jwksServer mocks a Clerk JWKS endpoint whose response can change
+// between requests, and counts incoming requests.
 type jwksServer struct {
 	mu       sync.Mutex
 	body     []byte
 	status   int
 	requests int
-	// url and client reach the mocked API once start has run.
+	// url and client are populated by start.
 	url    string
 	client *http.Client
 }
 
-// fail makes the mocked API answer JWKS requests with status, or serve
-// the JWKS again for 0.
+// fail makes the mock server reply with status for JWKS requests.
+// Pass 0 to resume serving the configured JWKS body.
 func (s *jwksServer) fail(status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -807,12 +807,12 @@ func (s *jwksServer) totalRequests() int {
 	return s.requests
 }
 
-// start returns a jwks.Client for the mocked API, with a secret key
-// unique to the test so the middleware caches its keys separately.
+// start launches the mock server and returns a jwks.Client with a
+// per-test secret key so cache entries are isolated across tests.
 func (s *jwksServer) start(t *testing.T) *jwks.Client {
 	t.Helper()
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Count every request, so tests can tell that none was made.
+		// Count every request so tests can assert when no HTTP call occurred.
 		s.mu.Lock()
 		s.requests++
 		body, status := s.body, s.status
@@ -837,8 +837,8 @@ func (s *jwksServer) start(t *testing.T) *jwks.Client {
 	})}
 }
 
-// authorize sends token to a server guarded by the middleware and
-// returns the response status and the verified subject, if any.
+// authorize sends token to a handler wrapped with WithHeaderAuthorization
+// and returns the HTTP status code and verified subject (if any).
 func authorize(t *testing.T, opts []AuthorizationOption, token string) (int, string) {
 	t.Helper()
 	ts := httptest.NewServer(WithHeaderAuthorization(opts...)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -870,10 +870,9 @@ func sessionClaims(sub string) map[string]any {
 	}
 }
 
-// An instance can publish several signing keys: here an RSA key under the
-// bare instance ID and a P-256 key under a composite "ins_<id>:<key id>"
-// kid.
-// Tokens signed with either verify, from one fetched JWKS.
+// An instance can publish multiple signing keys at once (here an RSA key
+// under the instance ID and a P-256 key under "ins_<id>:<key id>").
+// Tokens signed with either key should verify from a single JWKS fetch.
 func TestWithHeaderAuthorization_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -896,7 +895,7 @@ func TestWithHeaderAuthorization_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	require.Equal(t, "user_rs256", sub)
 	require.Equal(t, 1, api.totalRequests(), "both keys come from one cached JWKS")
 
-	// A token whose alg doesn't fit the key its kid names is rejected.
+	// Reject tokens whose alg does not match the key referenced by kid.
 	status, _ = authorize(t, opts, signJWT(t, ecKey, sessionClaims("user_123"), rsaKID))
 	require.Equal(t, http.StatusUnauthorized, status)
 	status, _ = authorize(t, opts, signJWT(t, rsaKey, sessionClaims("user_123"), ecKID))
@@ -904,9 +903,9 @@ func TestWithHeaderAuthorization_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	require.Equal(t, 1, api.totalRequests())
 }
 
-// A kid missing from the cached JWKS makes the middleware fetch the JWKS
-// once more before rejecting the token, and the fetched set replaces the
-// cached one, so removed keys stop being trusted.
+// When a token carries a kid absent from the cached JWKS, the middleware
+// refetches the JWKS once and replaces the cache so removed keys are no
+// longer trusted.
 func TestWithHeaderAuthorization_UnknownKIDRefetchesOnce(t *testing.T) {
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -925,8 +924,7 @@ func TestWithHeaderAuthorization_UnknownKIDRefetchesOnce(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	require.Equal(t, 1, api.totalRequests())
 
-	// WHEN the instance publishes a new EC key, well within the cache's
-	// TTL
+	// WHEN the instance publishes a new EC key within the cache TTL
 	api.serve(clerktest.ConvertKeysToJWKS(t, map[string]crypto.PublicKey{
 		rsaKID: rsaKey.Public(),
 		ecKID:  ecKey.Public(),
@@ -946,16 +944,16 @@ func TestWithHeaderAuthorization_UnknownKIDRefetchesOnce(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	require.Equal(t, 2, api.totalRequests())
 
-	// WHEN the instance drops the RSA key, a kid unknown to both the
-	// cache and Clerk is rejected after exactly one refetch
+	// WHEN the instance drops the RSA key and a token arrives with an
+	// unknown kid, the middleware refetches once and rejects it
 	api.serve(clerktest.ConvertToJWKS(t, ecKey.Public(), ecKID))
 	unknownToken := signJWT(t, ecKey, sessionClaims("user_123"), "ins_abc:ik_unknown")
 	status, _ = authorize(t, opts, unknownToken)
 	require.Equal(t, http.StatusUnauthorized, status)
 	require.Equal(t, 3, api.totalRequests())
 
-	// THEN that refetch replaced the cached JWKS: the removed RSA key is
-	// no longer trusted, and the EC key is still served from the cache
+	// THEN the refetch replaced the cache: the EC key stays cached while
+	// the removed RSA key is no longer trusted
 	status, _ = authorize(t, opts, ecToken)
 	require.Equal(t, http.StatusOK, status)
 	require.Equal(t, 3, api.totalRequests())
@@ -964,11 +962,10 @@ func TestWithHeaderAuthorization_UnknownKIDRefetchesOnce(t *testing.T) {
 	require.Equal(t, 4, api.totalRequests())
 }
 
-// A pinned key (the JSONWebKey option, the Dashboard's "JWT public key")
-// is given without the PEM header and footer. It verifies only tokens
-// signed with its own algorithm, and never fetches the JWKS: a token
-// signed with the other algorithm is rejected, even when the JWKS holds
-// a key that would verify it.
+// A pinned key passed via JSONWebKey (such as the Dashboard's "JWT public
+// key" without PEM headers) only verifies tokens signed with its own
+// algorithm and never fetches the JWKS, even when the JWKS holds a valid
+// key for the token.
 func TestWithHeaderAuthorization_JSONWebKeyOption(t *testing.T) {
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -1017,9 +1014,8 @@ func TestWithHeaderAuthorization_JSONWebKeyOption(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// GIVEN a JWKS that could verify either token, reachable
-			// through both the JWKSClient option and the default
-			// Backend with a secret key
+			// GIVEN a JWKS containing both keys, configured via both
+			// JWKSClient and the default Backend
 			api := &jwksServer{}
 			api.serve(jwksBody)
 			client := api.start(t)
@@ -1034,15 +1030,15 @@ func TestWithHeaderAuthorization_JSONWebKeyOption(t *testing.T) {
 			// WHEN the request is authorized
 			status, _ := authorize(t, opts, tc.token)
 
-			// THEN only the pinned key decides, without any request
+			// THEN only the pinned key is used and no JWKS request is made
 			require.Equal(t, tc.wantStatus, status)
 			require.Equal(t, 0, api.totalRequests(), "a pinned key never fetches the JWKS")
 		})
 	}
 }
 
-// A refetch for an unknown kid that fails leaves the cached JWKS as it
-// was, so tokens for the cached keys keep verifying from the cache.
+// If a refetch for an unknown kid fails, the existing cached JWKS stays
+// intact so tokens for previously cached keys continue to verify.
 func TestWithHeaderAuthorization_FailedRefetchKeepsTheCache(t *testing.T) {
 	const rsaKID = "ins_abc"
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -1072,8 +1068,8 @@ func TestWithHeaderAuthorization_FailedRefetchKeepsTheCache(t *testing.T) {
 	require.Equal(t, 2, api.totalRequests())
 }
 
-// signJWT signs claims with key, with RS256 for an RSA key and ES256 for
-// a P-256 key, and sets the kid header.
+// signJWT signs claims using RS256 for an RSA key or ES256 for a P-256
+// key, and sets the kid header.
 func signJWT(t *testing.T, key crypto.Signer, claims any, kid string) string {
 	t.Helper()
 	var keyOpt clerktest.GenerateJWTOption
@@ -1089,8 +1085,8 @@ func signJWT(t *testing.T, key crypto.Signer, claims any, kid string) string {
 	return token
 }
 
-// generateES256JWT signs claims with ES256 by a new P-256 key, sets the
-// kid header, and returns the token and the public key.
+// generateES256JWT generates a P-256 key, signs claims with ES256 and
+// the given kid, and returns the token and public key.
 func generateES256JWT(t *testing.T, claims any, kid string) (string, crypto.PublicKey) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -1203,8 +1199,8 @@ func TestWithHeaderAuthorization_RefreshRequiresKeysArray(t *testing.T) {
 	}
 }
 
-// A JWKS response with a null entry never removes cached keys, but its
-// other keys are added to the cache.
+// A JWKS response containing a null entry keeps existing cached keys
+// while adding any valid keys from the response.
 func TestWithHeaderAuthorization_NullKeyAddsOtherKeys(t *testing.T) {
 	cachedToken, cachedKey := clerktest.GenerateJWT(t, sessionClaims("user_cached"), clerktest.WithKID("ins_abc"))
 	newToken, newKey := clerktest.GenerateJWT(t, sessionClaims("user_new"), clerktest.WithKID("ins_new"))
@@ -1228,9 +1224,9 @@ func TestWithHeaderAuthorization_NullKeyAddsOtherKeys(t *testing.T) {
 	require.Equal(t, 2, api.totalRequests())
 }
 
-// With no live cache entry, a JWKS response with a null entry is cached
-// like any other, so the middleware doesn't fetch the JWKS for every
-// request while Clerk keeps sending it.
+// When no live cache entry exists, valid keys from a JWKS response with
+// a null entry are still cached so the middleware does not refetch on
+// every request.
 func TestWithHeaderAuthorization_NullKeyIsCachedWithoutLiveEntry(t *testing.T) {
 	token, key := clerktest.GenerateJWT(t, sessionClaims("user_123"), clerktest.WithKID("ins_abc"))
 	api := &jwksServer{}

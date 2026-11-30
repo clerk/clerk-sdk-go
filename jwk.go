@@ -37,12 +37,14 @@ func (k *JSONWebKey) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// JSONWebKeyFromPEM returns a JWK from a PEM-encoded public key, such
-// as the instance's "JWT public key" in the Clerk Dashboard, or the
-// public half of a JWT template's custom signing key.
-// P-256, P-384 and P-521 keys get ES256, ES384 and ES512, respectively.
-// Ed25519 keys get EdDSA. Other keys keep the default RS256 label for
-// compatibility with earlier versions.
+// JSONWebKeyFromPEM parses a PEM-encoded public key into a JWK, such as
+// the instance's "JWT public key" from the Clerk Dashboard or the public
+// half of a custom JWT template signing key.
+//
+// The JWK algorithm is inferred from the key type: ES256, ES384, or ES512
+// for ECDSA P-256, P-384, or P-521 keys, and EdDSA for Ed25519 keys
+// (rejecting low-order Ed25519 points). RSA and other key types default
+// to RS256.
 func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 	block, _ := pem.Decode([]byte(key))
 	if block == nil {
@@ -70,8 +72,9 @@ func JSONWebKeyFromPEM(key string) (*JSONWebKey, error) {
 			algorithm = jose.ES512
 		}
 	case ed25519.PublicKey:
-		// x509 checks the key length. go-jose also checks for low-order
-		// points when encoding or decoding an Ed25519 JWK.
+		// x509.ParsePKIXPublicKey only checks the key length. Marshaling
+		// through go-jose also rejects low-order Ed25519 points, matching
+		// how JWKS responses are validated.
 		jwk := jose.JSONWebKey{Key: k}
 		if _, err := jwk.MarshalJSON(); err != nil {
 			return nil, err
