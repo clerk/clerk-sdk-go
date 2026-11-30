@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/clerk/clerk-sdk-go/v2"
@@ -109,9 +110,8 @@ func defaultAuthorizationJWTExtractor(r *http.Request) string {
 // Retrieve the JSON web key for the provided token from the JWKS set.
 // Tries the cached set first. If there's no cached set, the cached set
 // has expired, or it holds no key with this kid, it fetches the JWK set
-// from the API once and replaces the cached set with it, so keys that
-// Clerk removed stop being trusted. A kid that is missing from the
-// fetched set too is rejected.
+// from the API once. The cache keeps the newest successful refresh so
+// an older refresh cannot undo a newer one.
 func getJWK(ctx context.Context, jwksClient *jwks.Client, kid string, clock clerk.Clock) (*clerk.JSONWebKey, error) {
 	if kid == "" {
 		return nil, fmt.Errorf("missing jwt kid header claim")
@@ -121,25 +121,34 @@ func getJWK(ctx context.Context, jwksClient *jwks.Client, kid string, clock cler
 	}
 
 	scope, cacheable := jwkCacheScope(jwksClient)
+	var cache *jwkCache
+	var refreshID uint64
 	if cacheable {
-		if jwk := getCache().Get(scope, kid, clock.Now().UTC()); jwk != nil {
+		cache = getCache()
+		if jwk := cache.Get(scope, kid, clock.Now().UTC()); jwk != nil {
 			return jwk, nil
 		}
+		refreshID = cache.refreshSequence.Add(1)
 	}
 
 	set, err := jwksClient.Get(ctx, &jwks.GetParams{})
 	if err != nil {
 		return nil, err
 	}
-	if set == nil {
-		return nil, fmt.Errorf("no jwks found")
+	if set == nil || set.Keys == nil {
+		return nil, fmt.Errorf("missing jwks keys array")
 	}
-	if cacheable {
-		getCache().Set(scope, set, clock.Now().UTC().Add(time.Hour))
-	}
-	for _, k := range set.Keys {
-		if k != nil && k.KeyID == kid {
-			return k, nil
+	if cache != nil {
+		now := clock.Now().UTC()
+		cache.Set(scope, set, refreshID, now.Add(time.Hour))
+		if jwk := cache.Get(scope, kid, now); jwk != nil {
+			return jwk, nil
+		}
+	} else {
+		for _, k := range set.Keys {
+			if k != nil && k.KeyID == kid {
+				return k, nil
+			}
 		}
 	}
 	return nil, fmt.Errorf("missing json web key")
@@ -353,8 +362,9 @@ func JWKSClient(client *jwks.Client) AuthorizationOption {
 
 // A cache to store JSON Web Key sets, one per Clerk instance.
 type jwkCache struct {
-	mu      sync.RWMutex
-	entries map[string]*cacheEntry
+	mu              sync.RWMutex
+	entries         map[string]*cacheEntry
+	refreshSequence atomic.Uint64
 }
 
 // Each entry in the JWK cache holds the keys of one fetched JSON Web
@@ -362,6 +372,7 @@ type jwkCache struct {
 type cacheEntry struct {
 	keys      map[string]*clerk.JSONWebKey
 	expiresAt time.Time
+	refreshID uint64
 }
 
 // Get returns the JSON Web Key with the provided kid from the set
@@ -377,20 +388,25 @@ func (c *jwkCache) Get(scope, kid string, t time.Time) *clerk.JSONWebKey {
 	return entry.keys[kid]
 }
 
-// Set replaces the set cached for scope with the keys of the provided
-// JSON Web Key Set and sets the expiration date.
-func (c *jwkCache) Set(scope string, set *clerk.JSONWebKeySet, expiresAt time.Time) {
+// Set replaces the cached keys and expiry unless a later refresh has
+// already succeeded for this scope.
+func (c *jwkCache) Set(scope string, set *clerk.JSONWebKeySet, refreshID uint64, expiresAt time.Time) {
 	keys := make(map[string]*clerk.JSONWebKey, len(set.Keys))
+	// Keep the first match so cache hits agree with direct lookups.
 	for _, k := range set.Keys {
-		if k != nil && k.KeyID != "" {
+		if k != nil && k.KeyID != "" && keys[k.KeyID] == nil {
 			keys[k.KeyID] = k
 		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if entry := c.entries[scope]; entry != nil && entry.refreshID > refreshID {
+		return
+	}
 	c.entries[scope] = &cacheEntry{
 		keys:      keys,
 		expiresAt: expiresAt,
+		refreshID: refreshID,
 	}
 }
 
