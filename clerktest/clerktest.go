@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
@@ -129,7 +130,9 @@ func WithECDSAPrivateKey(key *ecdsa.PrivateKey) GenerateJWTOption {
 
 // ConvertToJWKS returns JSON for a JWKS document containing one key,
 // suitable for mocking a Clerk GET /jwks response.
-// An RSA key is published for RS256 and an ECDSA P-256 key for ES256.
+// An ECDSA key is published for ES256, ES384 or ES512, by its curve, and
+// an Ed25519 key for EdDSA. Any other key, such as an RSA key, is
+// published for RS256.
 func ConvertToJWKS(tb testing.TB, pubKey crypto.PublicKey, kid string) []byte {
 	tb.Helper()
 	return ConvertKeysToJWKS(tb, map[string]crypto.PublicKey{kid: pubKey})
@@ -149,10 +152,26 @@ func ConvertKeysToJWKS(tb testing.TB, keys map[string]crypto.PublicKey) []byte {
 
 	keySet := jose.JSONWebKeySet{Keys: make([]jose.JSONWebKey, 0, len(keys))}
 	for _, kid := range kids {
+		// Same labels as clerk.JSONWebKeyFromPEM, which also falls back
+		// to RS256 instead of failing for other keys.
+		alg := jose.RS256
+		switch k := keys[kid].(type) {
+		case *ecdsa.PublicKey:
+			switch k.Curve {
+			case elliptic.P256():
+				alg = jose.ES256
+			case elliptic.P384():
+				alg = jose.ES384
+			case elliptic.P521():
+				alg = jose.ES512
+			}
+		case ed25519.PublicKey:
+			alg = jose.EdDSA
+		}
 		keySet.Keys = append(keySet.Keys, jose.JSONWebKey{
 			Key:       keys[kid],
 			KeyID:     kid,
-			Algorithm: string(signatureAlgorithm(tb, keys[kid])),
+			Algorithm: string(alg),
 			Use:       "sig",
 		})
 	}
