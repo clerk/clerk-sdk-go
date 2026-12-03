@@ -25,12 +25,19 @@ type Organization struct {
 	//
 	// ExclusiveMembership is a preview field and is not available yet for all customers.
 	// It is only returned when the instance has exclusive membership enabled.
-	ExclusiveMembership bool            `json:"exclusive_membership"`
-	PublicMetadata      json.RawMessage `json:"public_metadata"`
-	PrivateMetadata     json.RawMessage `json:"private_metadata"`
-	CreatedBy           string          `json:"created_by"`
-	CreatedAt           int64           `json:"created_at"`
-	UpdatedAt           int64           `json:"updated_at"`
+	ExclusiveMembership bool `json:"exclusive_membership"`
+	// MFARequired is the organization's MFA override, nil when it follows the
+	// instance setting.
+	//
+	// MFARequired is a preview field and is not available yet for all customers.
+	// It is only returned by organization.Get and organization.Update, when the
+	// instance has organization MFA enabled.
+	MFARequired     *bool           `json:"mfa_required,omitempty"`
+	PublicMetadata  json.RawMessage `json:"public_metadata"`
+	PrivateMetadata json.RawMessage `json:"private_metadata"`
+	CreatedBy       string          `json:"created_by"`
+	CreatedAt       int64           `json:"created_at"`
+	UpdatedAt       int64           `json:"updated_at"`
 }
 
 type OrganizationList struct {

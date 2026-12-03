@@ -11,6 +11,7 @@ import (
 
 	"github.com/clerk/clerk-sdk-go/v3"
 	"github.com/clerk/clerk-sdk-go/v3/clerktest"
+	"github.com/clerk/clerk-sdk-go/v3/optional"
 	"github.com/stretchr/testify/require"
 )
 
@@ -158,6 +159,57 @@ func TestOrganizationClientUpdate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, id, organization.ID)
 	require.Equal(t, name, organization.Name)
+}
+
+func TestOrganizationClientUpdate_MFARequired(t *testing.T) {
+	t.Parallel()
+	id := "org_123"
+	for _, tc := range []struct {
+		name     string
+		params   *UpdateParams
+		wantBody string
+		response string
+		want     *bool
+	}{
+		{
+			name:     "require MFA",
+			params:   &UpdateParams{MFARequired: optional.BoolFromPtr(clerk.Bool(true))},
+			wantBody: `{"mfa_required":true}`,
+			response: `{"id":"org_123","mfa_required":true}`,
+			want:     clerk.Bool(true),
+		},
+		{
+			name:     "remove MFA override",
+			params:   &UpdateParams{MFARequired: optional.BoolFromPtr(nil)},
+			wantBody: `{"mfa_required":null}`,
+			response: `{"id":"org_123","mfa_required":null}`,
+		},
+		{
+			name:     "leave MFA override unchanged",
+			params:   &UpdateParams{Name: clerk.String("Acme Inc")},
+			wantBody: `{"name":"Acme Inc"}`,
+			response: `{"id":"org_123","name":"Acme Inc"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			config := &clerk.ClientConfig{}
+			config.HTTPClient = &http.Client{
+				Transport: &clerktest.RoundTripper{
+					T:      t,
+					In:     json.RawMessage(tc.wantBody),
+					Out:    json.RawMessage(tc.response),
+					Method: http.MethodPatch,
+					Path:   "/v1/organizations/" + id,
+				},
+			}
+			client := NewClient(config)
+			organization, err := client.Update(context.Background(), id, tc.params)
+			require.NoError(t, err)
+			require.Equal(t, id, organization.ID)
+			require.Equal(t, tc.want, organization.MFARequired)
+		})
+	}
 }
 
 func TestOrganizationClientUpdateSelfServeSSO(t *testing.T) {

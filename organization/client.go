@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/clerk/clerk-sdk-go/v3"
+	"github.com/clerk/clerk-sdk-go/v3/optional"
 )
 
 //go:generate go run ../cmd/gen/main.go
@@ -93,6 +94,12 @@ type UpdateParams struct {
 	// and is not available yet for all customers. The instance must have exclusive
 	// membership enabled for the value to be honored; otherwise the request will fail.
 	ExclusiveMembership *bool `json:"exclusive_membership,omitempty"`
+	// MFARequired overrides whether members must set up MFA while the
+	// organization is active. Leave it unset to keep the current value, set
+	// it to true or false to override the instance setting, or set it to
+	// null with optional.BoolFromPtr(nil) to remove the override. This is a
+	// preview field and is not available yet for all customers.
+	MFARequired optional.Bool `json:"mfa_required,omitzero"`
 }
 
 // Update updates an organization.
