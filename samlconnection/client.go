@@ -137,6 +137,7 @@ type UpdateParams struct {
 	AllowOrganizationAccountLinking  *bool                   `json:"allow_organization_account_linking,omitempty"`
 	ForceAuthn                       *bool                   `json:"force_authn,omitempty"`
 	DisableJITProvisioning           *bool                   `json:"disable_jit_provisioning,omitempty"`
+	SatisfiesMFA                     *bool                   `json:"satisfies_mfa,omitempty"`
 	ConsentVerifiedDomainsDeletion   *bool                   `json:"consent_verified_domains_deletion,omitempty"`
 	Authenticatable                  *bool                   `json:"authenticatable,omitempty"`
 	LoginHint                        *LoginHintParams        `json:"login_hint,omitempty"`

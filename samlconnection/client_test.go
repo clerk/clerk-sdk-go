@@ -272,6 +272,29 @@ func TestSAMLConnectionClientUpdate_DisableJITProvisioning(t *testing.T) {
 	require.Equal(t, disableJITProvisioning, *samlConnection.DisableJITProvisioning)
 }
 
+func TestSAMLConnectionClientUpdate_SatisfiesMFA(t *testing.T) {
+	t.Parallel()
+	id := "samlc__123"
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &clerktest.RoundTripper{
+			T:      t,
+			In:     json.RawMessage(`{"satisfies_mfa":true}`),
+			Out:    json.RawMessage(fmt.Sprintf(`{"id":"%s","satisfies_mfa":true}`, id)),
+			Method: http.MethodPatch,
+			Path:   "/v1/saml_connections/" + id,
+		},
+	}
+	client := NewClient(config)
+	samlConnection, err := client.Update(context.Background(), id, &UpdateParams{
+		SatisfiesMFA: clerk.Bool(true),
+	})
+	require.NoError(t, err)
+	require.Equal(t, id, samlConnection.ID)
+	require.NotNil(t, samlConnection.SatisfiesMFA)
+	require.True(t, *samlConnection.SatisfiesMFA)
+}
+
 func TestSAMLConnectionClientUpdate_Error(t *testing.T) {
 	t.Parallel()
 	config := &clerk.ClientConfig{}
