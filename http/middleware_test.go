@@ -76,7 +76,7 @@ func TestWithHeaderAuthorization_InvalidAuthorization(t *testing.T) {
 	tokenClaims := map[string]any{
 		"sid": "sess_123",
 	}
-	token, _ := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, _ := generateJWT(t, tokenClaims, kid)
 	req, err = http.NewRequest(http.MethodGet, ts.URL, nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -153,7 +153,7 @@ func TestWithHeaderAuthorization_Caching(t *testing.T) {
 		"sub": "user_123",
 		"iss": "https://clerk.com",
 	}
-	token, _ := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, _ := generateJWT(t, tokenClaims, kid)
 	// The first request needs to fetch the JSON web key set, because
 	// the cache is empty.
 	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
@@ -217,7 +217,7 @@ func TestWithHeaderAuthorization_CacheFixedTTL(t *testing.T) {
 		"sub": "user_123",
 		"iss": "https://clerk.com",
 	}
-	token, _ := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, _ := generateJWT(t, tokenClaims, kid)
 	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	require.NoError(t, err)
@@ -253,7 +253,7 @@ func TestWithHeaderAuthorization_CacheIsScopedPerInstance(t *testing.T) {
 			"iss": "https://clerk.com",
 			"exp": time.Now().Add(time.Hour).Unix(),
 		}
-		token, pubKey := clerktest.GenerateJWT(t, claims, kid)
+		token, pubKey := generateJWT(t, claims, kid)
 		jwksBody := clerktest.ConvertToJWKS(t, pubKey, kid)
 
 		requests := 0
@@ -324,7 +324,7 @@ func (b unscopedBackend) Call(ctx context.Context, req *clerk.APIRequest, reader
 
 func TestWithHeaderAuthorization_UnscopedBackendIsNotCached(t *testing.T) {
 	kid := "kid-" + t.Name()
-	token, pubKey := clerktest.GenerateJWT(t, map[string]any{
+	token, pubKey := generateJWT(t, map[string]any{
 		"sid": "sess_123",
 		"sub": "user_123",
 		"iss": "https://clerk.com",
@@ -413,7 +413,7 @@ func TestWithHeaderAuthorization_CustomFailureHandler(t *testing.T) {
 	tokenClaims := map[string]any{
 		"sid": "sess_123",
 	}
-	token, _ := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, _ := generateJWT(t, tokenClaims, kid)
 	// Request with invalid Authorization header
 	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
 	require.NoError(t, err)
@@ -744,8 +744,7 @@ func sessionClaims(sub string) map[string]any {
 // Tokens signed with either verify, from one fetched JWKS.
 func TestWithHeaderAuthorization_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
-	require.NoError(t, err)
+	rsaKey := rsaTestKey()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	api := &jwksServer{}
@@ -777,8 +776,7 @@ func TestWithHeaderAuthorization_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 // cached one, so removed keys stop being trusted.
 func TestWithHeaderAuthorization_UnknownKIDRefetchesOnce(t *testing.T) {
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
-	require.NoError(t, err)
+	rsaKey := rsaTestKey()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	clock := clerktest.NewClockAt(time.Now().UTC())
@@ -839,8 +837,7 @@ func TestWithHeaderAuthorization_UnknownKIDRefetchesOnce(t *testing.T) {
 // a key that would verify it.
 func TestWithHeaderAuthorization_JSONWebKeyOption(t *testing.T) {
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
-	require.NoError(t, err)
+	rsaKey := rsaTestKey()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	bareKey := func(key crypto.PublicKey) string {
@@ -951,8 +948,7 @@ func TestWithHeaderAuthorization_RSAKeySizes(t *testing.T) {
 // was, so tokens for the cached keys keep verifying from the cache.
 func TestWithHeaderAuthorization_FailedRefetchKeepsTheCache(t *testing.T) {
 	const rsaKID = "ins_abc"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
-	require.NoError(t, err)
+	rsaKey := rsaTestKey()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	api := &jwksServer{}
@@ -980,7 +976,7 @@ func TestWithHeaderAuthorization_FailedRefetchKeepsTheCache(t *testing.T) {
 
 func TestWithHeaderAuthorization_OverlappingRefreshesKeepNewerKeys(t *testing.T) {
 	const oldKID, newKID = "ins_abc", "ins_abc:ik_xyz"
-	oldToken, oldKey := clerktest.GenerateJWT(t, sessionClaims("user_rs256"), oldKID)
+	oldToken, oldKey := generateJWT(t, sessionClaims("user_rs256"), oldKID)
 	newToken, newKey := clerktest.GenerateES256JWT(t, sessionClaims("user_es256"), newKID)
 	validOldBody := clerktest.ConvertToJWKS(t, oldKey, oldKID)
 	newBody := clerktest.ConvertToJWKS(t, newKey, newKID)
@@ -1048,7 +1044,7 @@ func TestWithHeaderAuthorization_OverlappingRefreshesKeepNewerKeys(t *testing.T)
 
 func TestWithHeaderAuthorization_RefreshRequiresKeysArray(t *testing.T) {
 	const kid = "ins_abc"
-	token, key := clerktest.GenerateJWT(t, sessionClaims("user_123"), kid)
+	token, key := generateJWT(t, sessionClaims("user_123"), kid)
 	unknownToken, _ := clerktest.GenerateES256JWT(t, sessionClaims("user_unknown"), "ins_abc:ik_unknown")
 	validBody := clerktest.ConvertToJWKS(t, key, kid)
 	for _, tc := range []struct {
@@ -1086,8 +1082,8 @@ func TestWithHeaderAuthorization_RefreshRequiresKeysArray(t *testing.T) {
 // A JWKS response with a null key keeps cached keys and caches its
 // valid keys too.
 func TestWithHeaderAuthorization_NullKeyAddsOtherKeys(t *testing.T) {
-	cachedToken, cachedKey := clerktest.GenerateJWT(t, sessionClaims("user_cached"), "ins_abc")
-	newToken, newKey := clerktest.GenerateJWT(t, sessionClaims("user_new"), "ins_new")
+	cachedToken, cachedKey := generateJWT(t, sessionClaims("user_cached"), "ins_abc")
+	newToken, newKey := generateJWT(t, sessionClaims("user_new"), "ins_new")
 	api := &jwksServer{}
 	api.serve(clerktest.ConvertToJWKS(t, cachedKey, "ins_abc"))
 	opts := []AuthorizationOption{JWKSClient(api.start(t))}
@@ -1111,7 +1107,7 @@ func TestWithHeaderAuthorization_NullKeyAddsOtherKeys(t *testing.T) {
 // When nothing is cached yet, a JWKS response with a null key is still
 // cached so the middleware doesn't refetch on every request.
 func TestWithHeaderAuthorization_NullKeyIsCachedWithoutLiveEntry(t *testing.T) {
-	token, key := clerktest.GenerateJWT(t, sessionClaims("user_123"), "ins_abc")
+	token, key := generateJWT(t, sessionClaims("user_123"), "ins_abc")
 	api := &jwksServer{}
 	api.serve([]byte(strings.Replace(string(clerktest.ConvertToJWKS(t, key, "ins_abc")), `"keys":[`, `"keys":[null,`, 1)))
 	opts := []AuthorizationOption{JWKSClient(api.start(t))}
@@ -1125,7 +1121,7 @@ func TestWithHeaderAuthorization_NullKeyIsCachedWithoutLiveEntry(t *testing.T) {
 
 func TestWithHeaderAuthorization_DuplicateKIDKeepsFirstKey(t *testing.T) {
 	const kid = "ins_abc"
-	token, rsaKey := clerktest.GenerateJWT(t, sessionClaims("user_rs256"), kid)
+	token, rsaKey := generateJWT(t, sessionClaims("user_rs256"), kid)
 	_, ecKey := clerktest.GenerateES256JWT(t, sessionClaims("user_es256"), kid)
 	body, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
 		{Key: rsaKey, KeyID: kid, Algorithm: string(jose.RS256)},
