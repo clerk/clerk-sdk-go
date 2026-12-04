@@ -860,7 +860,7 @@ func TestDecodeAndVerify_RejectPrivateHeaderJWK(t *testing.T) {
 
 func TestVerify_SignatureAlgorithms(t *testing.T) {
 	t.Parallel()
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -944,7 +944,7 @@ func TestVerify_CallerSuppliedKeySet(t *testing.T) {
 func TestVerify_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	t.Parallel()
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -1052,7 +1052,7 @@ func TestVerify_AlgNoneIsRejected(t *testing.T) {
 // go-jose error so callers can match it with errors.Is.
 func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 	t.Parallel()
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -1099,7 +1099,7 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 // without panicking.
 func TestVerify_NilKeysAreRejected(t *testing.T) {
 	t.Parallel()
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -1142,7 +1142,7 @@ func TestVerify_ES256_PEMKey(t *testing.T) {
 	t.Parallel()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 	der, err := x509.MarshalPKIXPublicKey(ecKey.Public())
 	require.NoError(t, err)

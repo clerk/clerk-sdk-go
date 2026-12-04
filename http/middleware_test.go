@@ -744,7 +744,7 @@ func sessionClaims(sub string) map[string]any {
 // Tokens signed with either verify, from one fetched JWKS.
 func TestWithHeaderAuthorization_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -777,7 +777,7 @@ func TestWithHeaderAuthorization_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 // cached one, so removed keys stop being trusted.
 func TestWithHeaderAuthorization_UnknownKIDRefetchesOnce(t *testing.T) {
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -839,7 +839,7 @@ func TestWithHeaderAuthorization_UnknownKIDRefetchesOnce(t *testing.T) {
 // a key that would verify it.
 func TestWithHeaderAuthorization_JSONWebKeyOption(t *testing.T) {
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -909,11 +909,49 @@ func TestWithHeaderAuthorization_JSONWebKeyOption(t *testing.T) {
 	}
 }
 
+// Instances sign with 2048-bit RSA keys today and are moving to 3072-bit
+// keys, so both sizes must verify, whether the key is pinned (with or
+// without the PEM header and footer) or fetched from the JWKS.
+func TestWithHeaderAuthorization_RSAKeySizes(t *testing.T) {
+	const kid = "ins_abc"
+	for _, bits := range []int{2048, 3072} {
+		t.Run(fmt.Sprintf("%d-bit", bits), func(t *testing.T) {
+			rsaKey, err := rsa.GenerateKey(rand.Reader, bits)
+			require.NoError(t, err)
+			der, err := x509.MarshalPKIXPublicKey(rsaKey.Public())
+			require.NoError(t, err)
+			bareKey := base64.StdEncoding.EncodeToString(der)
+			pemKey := "-----BEGIN PUBLIC KEY-----\n" + bareKey + "\n-----END PUBLIC KEY-----"
+			token := clerktest.SignJWT(t, rsaKey, sessionClaims("user_rs256"), kid)
+
+			t.Run("pinned key without PEM header", func(t *testing.T) {
+				status, sub := authorize(t, []AuthorizationOption{JSONWebKey(bareKey)}, token)
+				require.Equal(t, http.StatusOK, status)
+				require.Equal(t, "user_rs256", sub)
+			})
+
+			t.Run("pinned key with PEM header", func(t *testing.T) {
+				status, sub := authorize(t, []AuthorizationOption{JSONWebKey(pemKey)}, token)
+				require.Equal(t, http.StatusOK, status)
+				require.Equal(t, "user_rs256", sub)
+			})
+
+			t.Run("JWKS", func(t *testing.T) {
+				api := &jwksServer{}
+				api.serve(clerktest.ConvertToJWKS(t, rsaKey.Public(), kid))
+				status, sub := authorize(t, []AuthorizationOption{JWKSClient(api.start(t))}, token)
+				require.Equal(t, http.StatusOK, status)
+				require.Equal(t, "user_rs256", sub)
+			})
+		})
+	}
+}
+
 // A refetch for an unknown kid that fails leaves the cached JWKS as it
 // was, so tokens for the cached keys keep verifying from the cache.
 func TestWithHeaderAuthorization_FailedRefetchKeepsTheCache(t *testing.T) {
 	const rsaKID = "ins_abc"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
