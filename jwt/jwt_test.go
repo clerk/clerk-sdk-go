@@ -33,7 +33,7 @@ func TestVerify_InvalidParams(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	kid := "kid"
-	token, pubKey := clerktest.GenerateJWT(t, map[string]any{"iss": "https://clerk.com"}, kid)
+	token, pubKey := generateJWT(t, map[string]any{"iss": "https://clerk.com"}, kid)
 
 	// Verifying with wrong public key for the key.
 	_, err := Verify(ctx, &VerifyParams{
@@ -80,7 +80,7 @@ func TestVerify_InvalidParams(t *testing.T) {
 	require.Error(t, err)
 
 	// Generate a token with an invalid issuer
-	token, pubKey = clerktest.GenerateJWT(t, map[string]any{"iss": "https://whatever.com"}, kid)
+	token, pubKey = generateJWT(t, map[string]any{"iss": "https://whatever.com"}, kid)
 	// Cannot verify if token has invalid issuer
 	validKey = &clerk.JSONWebKey{
 		Key:       pubKey,
@@ -117,7 +117,7 @@ func TestVerify_InvalidParams(t *testing.T) {
 	require.Contains(t, err.Error(), "issuer")
 
 	// Generate a token with the 'azp' claim.
-	token, pubKey = clerktest.GenerateJWT(
+	token, pubKey = generateJWT(
 		t,
 		map[string]any{
 			"iss": "https://clerk.com",
@@ -167,7 +167,7 @@ func TestVerify_PublicClaims(t *testing.T) {
 		"nbf":             nbf,
 		"exp":             exp,
 	}
-	token, pubKey := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, pubKey := generateJWT(t, tokenClaims, kid)
 	claims, err := Verify(ctx, &VerifyParams{
 		Token: token,
 		JWK: &clerk.JSONWebKey{
@@ -216,7 +216,7 @@ func TestVerify_PublicClaimsVersion2(t *testing.T) {
 		"nbf": nbf,
 		"exp": exp,
 	}
-	token, pubKey := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, pubKey := generateJWT(t, tokenClaims, kid)
 	claims, err := Verify(ctx, &VerifyParams{
 		Token: token,
 		JWK: &clerk.JSONWebKey{
@@ -254,7 +254,7 @@ func TestVerify_NoFactorVerificationAge(t *testing.T) {
 		"nbf": time.Now().Add(-10 * time.Hour).Unix(),
 		"exp": time.Now().Add(10 * time.Hour).Unix(),
 	}
-	token, pubKey := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, pubKey := generateJWT(t, tokenClaims, kid)
 	claims, err := Verify(ctx, &VerifyParams{
 		Token: token,
 		JWK: &clerk.JSONWebKey{
@@ -285,7 +285,7 @@ func TestVerify_TimeValues(t *testing.T) {
 		"iss": "https://clerk.com",
 		"exp": exp,
 	}
-	token, pubKey := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, pubKey := generateJWT(t, tokenClaims, kid)
 	_, err := Verify(ctx, &VerifyParams{
 		Token: token,
 		JWK: &clerk.JSONWebKey{
@@ -304,7 +304,7 @@ func TestVerify_TimeValues(t *testing.T) {
 		"iss": "https://clerk.com",
 		"nbf": nbf,
 	}
-	token, pubKey = clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, pubKey = generateJWT(t, tokenClaims, kid)
 	_, err = Verify(ctx, &VerifyParams{
 		Token: token,
 		JWK: &clerk.JSONWebKey{
@@ -334,7 +334,7 @@ func TestVerify_CustomClaims(t *testing.T) {
 		"sub":         "user_123",
 		"iss":         "https://clerk.com",
 	}
-	token, pubKey := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, pubKey := generateJWT(t, tokenClaims, kid)
 
 	customClaimsConstructor := func(_ context.Context) any {
 		return &testCustomClaims{}
@@ -394,7 +394,7 @@ func TestVerify_UsesTheJWKSClient(t *testing.T) {
 		"sub": "user_123",
 		"iss": "https://clerk.com",
 	}
-	token, _ := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, _ := generateJWT(t, tokenClaims, kid)
 	_, _ = Verify(context.Background(), &VerifyParams{
 		Token:      token,
 		JWKSClient: jwksClient,
@@ -436,7 +436,7 @@ func TestVerify_DefaultJWKSClient(t *testing.T) {
 		"sub": "user_123",
 		"iss": "https://clerk.com",
 	}
-	token, _ := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, _ := generateJWT(t, tokenClaims, kid)
 	_, _ = Verify(context.Background(), &VerifyParams{
 		Token: token,
 	})
@@ -540,7 +540,7 @@ func TestVerify_SessionTokenJWKv2(t *testing.T) {
 			claims := tc.Claims
 			claims["iss"] = "https://clerk.com"
 			claims["v"] = 2
-			token, pubKey := clerktest.GenerateJWT(t, claims, kid)
+			token, pubKey := generateJWT(t, claims, kid)
 
 			verifiedClaims, err := Verify(ctx, &VerifyParams{
 				Token: token,
@@ -571,7 +571,7 @@ func TestDecode_KeyID(t *testing.T) {
 		"sub":      "user_123",
 		"iss":      "https://clerk.com",
 	}
-	token, _ := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, _ := generateJWT(t, tokenClaims, kid)
 	claims, err := Decode(ctx, &DecodeParams{
 		Token: token,
 	})
@@ -599,7 +599,7 @@ func TestDecode_IsUnsafe(t *testing.T) {
 		"exp": exp,
 		"nbf": nbf,
 	}
-	token, _ := clerktest.GenerateJWT(t, tokenClaims, kid)
+	token, _ := generateJWT(t, tokenClaims, kid)
 	claims, err := Decode(ctx, &DecodeParams{
 		Token: token,
 	})
@@ -774,7 +774,7 @@ func TestVerify_V2OrganizationPermissionsWideMasks(t *testing.T) {
 					"fpm": tc.Mask,
 				},
 			}
-			token, pubKey := clerktest.GenerateJWT(t, claims, kid)
+			token, pubKey := generateJWT(t, claims, kid)
 
 			verifiedClaims, err := Verify(ctx, &VerifyParams{
 				Token: token,
@@ -813,7 +813,7 @@ func TestVerify_V2OrganizationPermissionsSharedActionKey(t *testing.T) {
 			"fpm": "2,1",
 		},
 	}
-	token, pubKey := clerktest.GenerateJWT(t, claims, kid)
+	token, pubKey := generateJWT(t, claims, kid)
 
 	verifiedClaims, err := Verify(ctx, &VerifyParams{
 		Token: token,
@@ -860,8 +860,7 @@ func TestDecodeAndVerify_RejectPrivateHeaderJWK(t *testing.T) {
 
 func TestVerify_SignatureAlgorithms(t *testing.T) {
 	t.Parallel()
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	rsaKey := rsaTestKey()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	edPub, edKey, err := ed25519.GenerateKey(rand.Reader)
@@ -902,7 +901,7 @@ func TestVerify_SignatureAlgorithms(t *testing.T) {
 func TestVerify_CallerSuppliedKeySet(t *testing.T) {
 	t.Parallel()
 	const kid = "signing-key"
-	token, publicKey := clerktest.GenerateJWT(t, map[string]any{
+	token, publicKey := generateJWT(t, map[string]any{
 		"iss": "https://clerk.example.com",
 		"sub": "user_123",
 	}, kid)
@@ -944,8 +943,7 @@ func TestVerify_CallerSuppliedKeySet(t *testing.T) {
 func TestVerify_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	t.Parallel()
 	const rsaKID, ecKID = "ins_abc", "ins_abc:ik_xyz"
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	rsaKey := rsaTestKey()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	jwksBody := clerktest.ConvertKeysToJWKS(t, map[string]crypto.PublicKey{
@@ -1052,8 +1050,7 @@ func TestVerify_AlgNoneIsRejected(t *testing.T) {
 // go-jose error so callers can match it with errors.Is.
 func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 	t.Parallel()
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	rsaKey := rsaTestKey()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	p384Key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
@@ -1099,8 +1096,7 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 // without panicking.
 func TestVerify_NilKeysAreRejected(t *testing.T) {
 	t.Parallel()
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	rsaKey := rsaTestKey()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	_, edKey, err := ed25519.GenerateKey(rand.Reader)
@@ -1142,8 +1138,7 @@ func TestVerify_ES256_PEMKey(t *testing.T) {
 	t.Parallel()
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	rsaKey := rsaTestKey()
 	der, err := x509.MarshalPKIXPublicKey(ecKey.Public())
 	require.NoError(t, err)
 	jwk, err := clerk.JSONWebKeyFromPEM(string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})))

@@ -124,11 +124,11 @@ func ConvertKeysToJWKS(tb testing.TB, keys map[string]crypto.PublicKey) []byte {
 }
 
 // GenerateJWT creates a JSON web token with the provided claims
-// and key ID, signed with RS256 by a new RSA key.
+// and key ID, signed with RS256 by a new 3072-bit RSA key.
 func GenerateJWT(t *testing.T, claims any, kid string) (string, crypto.PublicKey) {
 	t.Helper()
 
-	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	privKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 
 	return SignJWT(t, privKey, claims, kid), privKey.Public()
