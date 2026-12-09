@@ -1313,7 +1313,7 @@ func TestVerify_TokenCategory(t *testing.T) {
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name    string
-		cat     string
+		cat     any
 		wantErr bool
 	}{
 		{name: "session token", cat: SessionTokenCategory},
@@ -1321,11 +1321,13 @@ func TestVerify_TokenCategory(t *testing.T) {
 		{name: "no category", wantErr: true},
 		{name: "M2M token", cat: "cl_B7d4PD333AAA", wantErr: true},
 		{name: "OIDC ID token", cat: "cl_B7d4PD444AAA", wantErr: true},
+		{name: "number category", cat: 111, wantErr: true},
+		{name: "array category", cat: []string{SessionTokenCategory}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			opts := (&jose.SignerOptions{}).WithType("JWT")
-			if tc.cat != "" {
+			if tc.cat != nil {
 				opts.WithHeader("cat", tc.cat)
 			}
 			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, opts)
@@ -1348,5 +1350,23 @@ func TestVerify_TokenCategory(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "user_123", claims.Subject)
 		})
+	}
+}
+
+func TestVerify_IgnoreJWTHeaderTypeKeepsCategoryCheck(t *testing.T) {
+	t.Parallel()
+	claims := map[string]any{
+		"iss": "https://clerk.example.com",
+		"sub": "user_123",
+		"exp": time.Now().Add(time.Hour).Unix(),
+	}
+	for _, cat := range []string{"", "cl_B7d4PD333AAA"} {
+		token, pubKey := clerktest.GenerateJWT(t, claims, clerktest.WithType("at+jwt"), clerktest.WithCategory(cat))
+		_, err := Verify(context.Background(), &VerifyParams{
+			Token:               token,
+			JWK:                 &clerk.JSONWebKey{Key: pubKey, Algorithm: string(jose.RS256)},
+			IgnoreJWTHeaderType: true,
+		})
+		require.ErrorContains(t, err, "invalid token category", cat)
 	}
 }

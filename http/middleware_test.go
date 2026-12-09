@@ -1270,21 +1270,34 @@ func TestWithHeaderAuthorization_TokenCategory(t *testing.T) {
 	opts := []AuthorizationOption{JWKSClient(api.start(t))}
 
 	sign := func(cat string) string {
-		signerOpts := (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", kid)
-		if cat != "" {
-			signerOpts.WithHeader("cat", cat)
-		}
-		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, signerOpts)
+		token, _ := clerktest.GenerateJWT(t, sessionClaims("user_123"),
+			clerktest.WithRSAPrivateKey(key), clerktest.WithKID(kid), clerktest.WithCategory(cat))
+		return token
+	}
+	signRawCategory := func(cat any) string {
+		signer, err := jose.NewSigner(
+			jose.SigningKey{Algorithm: jose.RS256, Key: key},
+			(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", kid).WithHeader("cat", cat),
+		)
 		require.NoError(t, err)
 		token, err := josejwt.Signed(signer).Claims(sessionClaims("user_123")).Serialize()
 		require.NoError(t, err)
 		return token
 	}
 
-	for _, cat := range []string{"", "cl_B7d4PD222AAA", "cl_B7d4PD333AAA", "cl_B7d4PD444AAA"} {
-		status, sub := authorize(t, opts, sign(cat))
-		require.Equal(t, http.StatusUnauthorized, status, cat)
-		require.Empty(t, sub, cat)
+	rejected := []string{
+		sign(""),
+		sign("cl_B7d4PD222AAA"),
+		sign("cl_B7d4PD333AAA"),
+		sign("cl_B7d4PD444AAA"),
+		signRawCategory(""),
+		signRawCategory(111),
+		signRawCategory([]string{"cl_B7d4PD111AAA"}),
+	}
+	for i, token := range rejected {
+		status, sub := authorize(t, opts, token)
+		require.Equal(t, http.StatusUnauthorized, status, i)
+		require.Empty(t, sub, i)
 	}
 	require.Equal(t, 0, api.totalRequests())
 
@@ -1293,16 +1306,35 @@ func TestWithHeaderAuthorization_TokenCategory(t *testing.T) {
 	require.Equal(t, "user_123", sub)
 }
 
+func TestWithHeaderAuthorization_IgnoreJWTHeaderTypeKeepsCategoryCheck(t *testing.T) {
+	const kid = "ins_abc"
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	api := &jwksServer{}
+	api.serve(clerktest.ConvertToJWKS(t, key.Public(), kid))
+	opts := []AuthorizationOption{JWKSClient(api.start(t)), IgnoreJWTHeaderType()}
+
+	for _, cat := range []string{"", "cl_B7d4PD222AAA", "cl_B7d4PD333AAA"} {
+		token, _ := clerktest.GenerateJWT(t, sessionClaims("user_123"),
+			clerktest.WithRSAPrivateKey(key), clerktest.WithKID(kid), clerktest.WithType("at+jwt"), clerktest.WithCategory(cat))
+		status, sub := authorize(t, opts, token)
+		require.Equal(t, http.StatusUnauthorized, status, cat)
+		require.Empty(t, sub, cat)
+	}
+	require.Equal(t, 0, api.totalRequests())
+
+	token, _ := clerktest.GenerateJWT(t, sessionClaims("user_123"),
+		clerktest.WithRSAPrivateKey(key), clerktest.WithKID(kid), clerktest.WithType("at+jwt"))
+	status, sub := authorize(t, opts, token)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, "user_123", sub)
+}
+
 func TestRequireHeaderAuthorization_JWTTemplateIsRejected(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.RS256, Key: key},
-		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "ins_abc").WithHeader("cat", "cl_B7d4PD222AAA"),
-	)
-	require.NoError(t, err)
-	token, err := josejwt.Signed(signer).Claims(sessionClaims("user_123")).Serialize()
-	require.NoError(t, err)
+	token, _ := clerktest.GenerateJWT(t, sessionClaims("user_123"),
+		clerktest.WithRSAPrivateKey(key), clerktest.WithKID("ins_abc"), clerktest.WithCategory("cl_B7d4PD222AAA"))
 
 	pubKey, err := x509.MarshalPKIXPublicKey(key.Public())
 	require.NoError(t, err)

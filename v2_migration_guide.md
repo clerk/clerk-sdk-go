@@ -355,6 +355,9 @@ decoded, err := jwt.Decode(ctx, &jwt.DecodeParams{Token: token})
 if err != nil {
     panic(err)
 }
+if decoded.Category != jwt.SessionTokenCategory {
+    panic("not a session token")
+}
 
 // Fetch the JSON Web Key matching the token's kid.
 // An instance can publish multiple signing keys (for example, an RSA key

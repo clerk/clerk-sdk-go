@@ -68,3 +68,26 @@ func TestGenerateJWT_NilPrivateKeyUsesRandomRSAKey(t *testing.T) {
 		})
 	}
 }
+
+func TestGenerateJWT_WithCategory(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		opts    []GenerateJWTOption
+		wantCat any
+	}{
+		{name: "default is session token", wantCat: "cl_B7d4PD111AAA"},
+		{name: "sets category", opts: []GenerateJWTOption{WithCategory("cl_B7d4PD222AAA")}, wantCat: "cl_B7d4PD222AAA"},
+		{name: "empty omits category", opts: []GenerateJWTOption{WithCategory("")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			token, _ := GenerateJWT(t, map[string]any{"sub": "user_123"}, tc.opts...)
+			parsed, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{jose.RS256})
+			require.NoError(t, err)
+			cat, ok := parsed.Signatures[0].Protected.ExtraHeaders["cat"]
+			require.Equal(t, tc.wantCat != nil, ok)
+			require.Equal(t, tc.wantCat, cat)
+		})
+	}
+}
