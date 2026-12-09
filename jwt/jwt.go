@@ -91,8 +91,8 @@ type VerifyParams struct {
 	IgnoreJWTHeaderType bool
 	// ExpectedJWTHeaderType is the required value of the JWT "typ" header
 	// for verification to succeed. The empty string means "JWT".
-	// Ignored when IgnoreJWTHeaderType is true. Neither option makes Verify
-	// accept tokens other than session and JWT template tokens.
+	// Ignored when IgnoreJWTHeaderType is true. Set it to "at+jwt" to
+	// verify OAuth access tokens, which carry no "cat" header.
 	ExpectedJWTHeaderType string
 }
 
@@ -110,10 +110,11 @@ type version2OrganizationClaims struct {
 }
 
 // Verify verifies a Clerk session or JWT template token and returns
-// its claims. Other Clerk tokens, such as OAuth access tokens, M2M tokens
-// and OIDC ID tokens, are rejected. To accept only session tokens, check
-// Category from Decode against SessionTokenCategory, or use the http
-// middleware.
+// its claims, or an OAuth access token when ExpectedJWTHeaderType is
+// "at+jwt". Other Clerk tokens, such as M2M tokens and OIDC ID tokens,
+// are rejected. Verify doesn't check an OAuth access token's audience.
+// To accept only session tokens, check Category from Decode against
+// SessionTokenCategory, or use the http middleware.
 func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, error) {
 	parsedToken, err := jwt.ParseSigned(params.Token, signatureAlgorithms)
 	if err != nil {
@@ -135,10 +136,14 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 	}
 	header := parsedToken.Headers[0]
 	if cat := tokenCategory(header); cat != SessionTokenCategory && cat != jwtTemplateCategory {
-		if typ := jwtHeaderType(header); typ == "at+jwt" || typ == "application/at+jwt" {
-			return nil, fmt.Errorf("jwt.Verify does not verify OAuth access tokens")
+		if cat == "" && isOAuthAccessTokenType(jwtHeaderType(header)) {
+			// The typ check above already matched the opt-in.
+			if params.IgnoreJWTHeaderType || !isOAuthAccessTokenType(params.ExpectedJWTHeaderType) {
+				return nil, fmt.Errorf("set ExpectedJWTHeaderType to %q to verify OAuth access tokens", jwtHeaderType(header))
+			}
+		} else {
+			return nil, fmt.Errorf("invalid token category %q", cat)
 		}
-		return nil, fmt.Errorf("invalid token category %q", cat)
 	}
 	jwk := params.JWK
 	if jwk == nil {
@@ -319,6 +324,10 @@ func extractOrganizationPermissions(claims *version2Claims) []string {
 		}
 	}
 	return organizationPermissions
+}
+
+func isOAuthAccessTokenType(typ string) bool {
+	return typ == "at+jwt" || typ == "application/at+jwt"
 }
 
 func tokenCategory(header jose.Header) string {
