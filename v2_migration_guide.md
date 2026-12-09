@@ -355,6 +355,9 @@ decoded, err := jwt.Decode(ctx, &jwt.DecodeParams{Token: token})
 if err != nil {
     panic(err)
 }
+if decoded.Category != jwt.SessionTokenCategory {
+    panic("not a session token")
+}
 
 // Fetch the JSON web key for the token's kid.
 // Cache keys by the configured Clerk instance and kid. Fetch that

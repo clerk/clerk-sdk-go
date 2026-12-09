@@ -231,3 +231,5 @@ sessionToken := "the-clerk-session-jwt"
 +   Token: sessionToken,
 + })
 ```
+
+`jwt.Verify` accepts session tokens and JWT template tokens. To accept only session tokens, check `Category` from `jwt.Decode` against `jwt.SessionTokenCategory`, or use the `http` middleware.
