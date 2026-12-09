@@ -1360,13 +1360,30 @@ func TestVerify_IgnoreJWTHeaderTypeKeepsCategoryCheck(t *testing.T) {
 		"sub": "user_123",
 		"exp": time.Now().Add(time.Hour).Unix(),
 	}
-	for _, cat := range []string{"", "cl_B7d4PD333AAA"} {
-		token, pubKey := clerktest.GenerateJWT(t, claims, clerktest.WithType("at+jwt"), clerktest.WithCategory(cat))
-		_, err := Verify(context.Background(), &VerifyParams{
-			Token:               token,
-			JWK:                 &clerk.JSONWebKey{Key: pubKey, Algorithm: string(jose.RS256)},
-			IgnoreJWTHeaderType: true,
-		})
-		require.ErrorContains(t, err, "invalid token category", cat)
+	for _, tc := range []struct {
+		typ     string
+		params  VerifyParams
+		wantErr string
+	}{
+		{"at+jwt", VerifyParams{IgnoreJWTHeaderType: true}, "does not verify OAuth access tokens"},
+		{"at+jwt", VerifyParams{ExpectedJWTHeaderType: "at+jwt"}, "does not verify OAuth access tokens"},
+		{"application/at+jwt", VerifyParams{ExpectedJWTHeaderType: "application/at+jwt"}, "does not verify OAuth access tokens"},
+		{"JWT+custom", VerifyParams{IgnoreJWTHeaderType: true}, "invalid token category"},
+	} {
+		for _, cat := range []string{"", "cl_B7d4PD333AAA"} {
+			token, pubKey := clerktest.GenerateJWT(t, claims, clerktest.WithType(tc.typ), clerktest.WithCategory(cat))
+			params := tc.params
+			params.Token = token
+			params.JWK = &clerk.JSONWebKey{Key: pubKey, Algorithm: string(jose.RS256)}
+			_, err := Verify(context.Background(), &params)
+			require.ErrorContains(t, err, tc.wantErr, tc.typ+" "+cat)
+		}
 	}
+	token, pubKey := clerktest.GenerateJWT(t, claims, clerktest.WithType("at+jwt"))
+	_, err := Verify(context.Background(), &VerifyParams{
+		Token:                 token,
+		JWK:                   &clerk.JSONWebKey{Key: pubKey, Algorithm: string(jose.RS256)},
+		ExpectedJWTHeaderType: "at+jwt",
+	})
+	require.NoError(t, err)
 }

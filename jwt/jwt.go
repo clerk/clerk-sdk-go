@@ -91,7 +91,8 @@ type VerifyParams struct {
 	IgnoreJWTHeaderType bool
 	// ExpectedJWTHeaderType is the required value of the JWT "typ" header
 	// for verification to succeed. The empty string means "JWT".
-	// Ignored when IgnoreJWTHeaderType is true.
+	// Ignored when IgnoreJWTHeaderType is true. Neither option makes Verify
+	// accept tokens other than session and JWT template tokens.
 	ExpectedJWTHeaderType string
 }
 
@@ -109,8 +110,10 @@ type version2OrganizationClaims struct {
 }
 
 // Verify verifies a Clerk session or JWT template token and returns
-// its claims. To accept only session tokens, check Category from
-// Decode against SessionTokenCategory, or use the http middleware.
+// its claims. Other Clerk tokens, such as OAuth access tokens, M2M tokens
+// and OIDC ID tokens, are rejected. To accept only session tokens, check
+// Category from Decode against SessionTokenCategory, or use the http
+// middleware.
 func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, error) {
 	parsedToken, err := jwt.ParseSigned(params.Token, signatureAlgorithms)
 	if err != nil {
@@ -132,6 +135,9 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 	}
 	header := parsedToken.Headers[0]
 	if cat := tokenCategory(header); cat != SessionTokenCategory && cat != jwtTemplateCategory {
+		if typ := jwtHeaderType(header); typ == "at+jwt" || typ == "application/at+jwt" {
+			return nil, fmt.Errorf("jwt.Verify does not verify OAuth access tokens")
+		}
 		return nil, fmt.Errorf("invalid token category %q", cat)
 	}
 	jwk := params.JWK
