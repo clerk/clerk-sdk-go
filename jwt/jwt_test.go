@@ -1209,21 +1209,28 @@ func TestVerify_TokenCategory(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		cat     any
-		wantErr bool
+		typ     jose.ContentType
+		wantErr string
 	}{
 		{name: "session token", cat: SessionTokenCategory},
 		{name: "JWT template", cat: "cl_B7d4PD222AAA"},
-		{name: "no category", wantErr: true},
-		{name: "M2M token", cat: "cl_B7d4PD333AAA", wantErr: true},
-		{name: "OIDC ID token", cat: "cl_B7d4PD444AAA", wantErr: true},
-		{name: "number category", cat: 111, wantErr: true},
-		{name: "array category", cat: []string{SessionTokenCategory}, wantErr: true},
+		{name: "session token with at+jwt typ", cat: SessionTokenCategory, typ: "at+jwt"},
+		{name: "no category", wantErr: "invalid token category"},
+		{name: "M2M token", cat: "cl_B7d4PD333AAA", wantErr: "invalid token category"},
+		{name: "OIDC ID token", cat: "cl_B7d4PD444AAA", wantErr: "invalid token category"},
+		{name: "number category", cat: 111, wantErr: "invalid token category"},
+		{name: "array category", cat: []string{SessionTokenCategory}, wantErr: "invalid token category"},
+		{name: "OAuth access token", typ: "at+jwt", wantErr: "does not verify OAuth access tokens"},
+		{name: "OAuth access token with application typ", typ: "application/at+jwt", wantErr: "does not verify OAuth access tokens"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			opts := &jose.SignerOptions{}
 			if tc.cat != nil {
 				opts.WithHeader("cat", tc.cat)
+			}
+			if tc.typ != "" {
+				opts.WithType(tc.typ)
 			}
 			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, opts)
 			require.NoError(t, err)
@@ -1238,8 +1245,8 @@ func TestVerify_TokenCategory(t *testing.T) {
 				Token: token,
 				JWK:   &clerk.JSONWebKey{Key: key.Public(), Algorithm: string(jose.RS256)},
 			})
-			if tc.wantErr {
-				require.ErrorContains(t, err, "invalid token category")
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
 			require.NoError(t, err)
