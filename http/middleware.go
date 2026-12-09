@@ -78,6 +78,10 @@ func WithHeaderAuthorization(opts ...AuthorizationOption) func(http.Handler) htt
 				next.ServeHTTP(w, r)
 				return
 			}
+			if decoded.Category != jwt.SessionTokenCategory {
+				params.AuthorizationFailureHandler.ServeHTTP(w, r)
+				return
+			}
 			if params.JWK == nil {
 				params.JWK, err = getJWK(r.Context(), params.JWKSClient, decoded.KeyID, params.Clock)
 				if err != nil {

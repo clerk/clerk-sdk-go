@@ -6,6 +6,8 @@
 - Add experimental `user.SendEmail`, which sends a transactional email to a user's primary email address. `user.SendEmailParams` has the fields of `email.SendParams` except `To`.
 - Add `CC`, `BCC`, `Headers` and `Attachments` to the experimental `email.SendParams` and `user.SendEmailParams`, and add `email.Attachment`.
 - Add `clerk.APIRequest.SetIdempotencyKey`, which sets a request's `Idempotency-Key` header.
+- Validate the token type from the `cat` header. The `http` middleware now accepts only session tokens and calls the authorization failure handler for any other token, before fetching the JWKS. `jwt.Verify` accepts session tokens and JWT template tokens, and rejects other tokens and tokens without a `cat` header. Add `jwt.SessionTokenCategory` and `clerk.UnverifiedToken.Category`, which `jwt.Decode` fills from the `cat` header.
+- `clerktest.SignJWT`, `clerktest.GenerateJWT` and `clerktest.GenerateES256JWT` now set the session token `cat` header. Tokens you sign yourself for tests need `"cat": "cl_B7d4PD111AAA"` in the protected header (`jwt.SessionTokenCategory`) to pass the `http` middleware and `jwt.Verify`.
 
 ## 2.11.1
 
