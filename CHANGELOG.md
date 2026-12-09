@@ -2,6 +2,7 @@
 
 ## Next release
 
+- Add `AffiliationVerifiedAt`, `AffiliationVerificationStrategy`, `OwnershipVerifiedAt` and `OwnershipVerificationStrategy` to `clerk.OrganizationAccessPolicyDomain`. They report when and how each of the domain's proofs was verified, and are nil until it is. A strategy of `backend_api` means the proof was set through the Backend API without a challenge.
 - Add `SatisfiesMFA` to `clerk.SAMLConnection` and `samlconnection.UpdateParams`. A connection with it set counts its identity provider's sign-in as MFA: users who sign in or reverify through it aren't asked for a second factor or to set one up.
 - Update go-jose dependency to v4.1.6 to fix [GHSA-mgcc-cww5-fp2q](https://github.com/advisories/GHSA-mgcc-cww5-fp2q), where a crafted token could tie up a CPU in `jwt.Decode` and the `http` middleware. Tokens signed with an algorithm go-jose doesn't support now fail in `jwt.Decode`, so the middleware treats them as missing instead of calling the authorization failure handler.
 - Add support for the grouped log list with `logs.ListGrouped`, which returns each event group (a flow such as a sign-in) as one item next to the logs outside any group, as `clerk.GroupedLogList` items that hold either a `clerk.LogGroup` or a `clerk.Log`, and filters by group type and status through `logs.ListGroupsParams`. Add `logs.ListGroupEvents` to load the rest of a group from its `EventsCursor`, and `GroupID`, `GroupType` and `GroupStartedAt` to `clerk.Log`.
