@@ -202,11 +202,12 @@ func isValidFactorVerificationAge(age int64) bool {
 // UnverifiedToken holds the result of a JWT decoding without any
 // verification.
 // The UnverifiedToken includes registered and custom claims, as
-// well as the KeyID (kid) header.
+// well as the KeyID (kid) and Category (cat) headers.
 type UnverifiedToken struct {
 	RegisteredClaims
 	// Any headers not recognized get unmarshalled
 	// from JSON in a generic manner and placed in this map.
-	Extra map[string]any
-	KeyID string
+	Extra    map[string]any
+	KeyID    string
+	Category string
 }

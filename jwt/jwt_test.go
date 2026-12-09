@@ -581,6 +581,7 @@ func TestDecode_KeyID(t *testing.T) {
 	require.Equal(t, "user_123", claims.Subject)
 	require.Equal(t, "https://clerk.com", claims.Issuer)
 	require.Equal(t, kid, claims.KeyID)
+	require.Equal(t, SessionTokenCategory, claims.Category)
 }
 
 // TestDecode_IsUnsafe tests that Decode does not do any validations
@@ -879,7 +880,7 @@ func TestVerify_SignatureAlgorithms(t *testing.T) {
 	} {
 		t.Run(string(tc.alg), func(t *testing.T) {
 			t.Parallel()
-			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.priv}, nil)
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.priv}, (&jose.SignerOptions{}).WithHeader("cat", SessionTokenCategory))
 			require.NoError(t, err)
 			token, err := josejwt.Signed(signer).Claims(map[string]any{
 				"iss": "https://clerk.example.com",
@@ -967,7 +968,7 @@ func TestVerify_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	hs256Token := func(kid string) string {
 		signer, err := jose.NewSigner(
 			jose.SigningKey{Algorithm: jose.HS256, Key: []byte("0123456789abcdef0123456789abcdef")},
-			(&jose.SignerOptions{}).WithHeader("kid", kid),
+			(&jose.SignerOptions{}).WithHeader("kid", kid).WithHeader("cat", SessionTokenCategory),
 		)
 		require.NoError(t, err)
 		token, err := josejwt.Signed(signer).Claims(claims).Serialize()
@@ -1074,7 +1075,7 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, nil)
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, (&jose.SignerOptions{}).WithHeader("cat", SessionTokenCategory))
 			require.NoError(t, err)
 			token, err := josejwt.Signed(signer).Claims(map[string]any{
 				"iss": "https://clerk.example.com",
@@ -1115,7 +1116,7 @@ func TestVerify_NilKeysAreRejected(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, (&jose.SignerOptions{}).WithType("JWT"))
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("cat", SessionTokenCategory))
 			require.NoError(t, err)
 			token, err := josejwt.Signed(signer).Claims(map[string]any{
 				"iss": "https://clerk.example.com",
@@ -1200,4 +1201,47 @@ func TestVerify_JWKSKeyOnWrongCurveIsRejected(t *testing.T) {
 		JWKSClient: jwksClient,
 	})
 	require.ErrorContains(t, err, "json web key cannot verify signing algorithm ES256")
+}
+
+func TestVerify_TokenCategory(t *testing.T) {
+	t.Parallel()
+	key := rsaTestKey()
+	for _, tc := range []struct {
+		name    string
+		cat     string
+		wantErr bool
+	}{
+		{name: "session token", cat: SessionTokenCategory},
+		{name: "JWT template", cat: "cl_B7d4PD222AAA"},
+		{name: "no category", wantErr: true},
+		{name: "M2M token", cat: "cl_B7d4PD333AAA", wantErr: true},
+		{name: "OIDC ID token", cat: "cl_B7d4PD444AAA", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts := &jose.SignerOptions{}
+			if tc.cat != "" {
+				opts.WithHeader("cat", tc.cat)
+			}
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, opts)
+			require.NoError(t, err)
+			token, err := josejwt.Signed(signer).Claims(map[string]any{
+				"iss": "https://clerk.example.com",
+				"sub": "user_123",
+				"exp": time.Now().Add(time.Hour).Unix(),
+			}).Serialize()
+			require.NoError(t, err)
+
+			claims, err := Verify(context.Background(), &VerifyParams{
+				Token: token,
+				JWK:   &clerk.JSONWebKey{Key: key.Public(), Algorithm: string(jose.RS256)},
+			})
+			if tc.wantErr {
+				require.ErrorContains(t, err, "invalid token category")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "user_123", claims.Subject)
+		})
+	}
 }
