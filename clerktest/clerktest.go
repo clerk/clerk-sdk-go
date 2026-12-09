@@ -106,6 +106,17 @@ func WithKID(kid string) GenerateJWTOption {
 	}}
 }
 
+// WithCategory sets the "cat" header on the JWT. An empty category omits it.
+func WithCategory(cat string) GenerateJWTOption {
+	return jwtSignerOption{f: func(opts *jose.SignerOptions) {
+		if cat == "" {
+			delete(opts.ExtraHeaders, "cat")
+			return
+		}
+		opts.WithHeader("cat", cat)
+	}}
+}
+
 // WithType sets the "typ" (Type) header on the JWT.
 // Allows setting to empty string for testing.
 func WithType(typ string) GenerateJWTOption {
@@ -189,12 +200,14 @@ func ConvertKeysToJWKS(tb testing.TB, keys map[string]crypto.PublicKey) []byte {
 
 // GenerateJWT creates a JSON Web Token with the provided claims and
 // options. Unless a signing key option is passed, it generates a random
-// RSA key and signs with RS256.
+// RSA key and signs with RS256. Tokens carry the session token cat
+// header unless [WithCategory] changes it.
 func GenerateJWT(t *testing.T, claims any, opts ...GenerateJWTOption) (string, crypto.PublicKey) {
 	t.Helper()
 
 	s := &generateJWTState{signerOpts: &jose.SignerOptions{}}
 	s.signerOpts.WithType("JWT") // Default to "JWT" type
+	s.signerOpts.WithHeader("cat", "cl_B7d4PD111AAA")
 	for _, opt := range opts {
 		opt.applyToGenerateJWT(s)
 	}

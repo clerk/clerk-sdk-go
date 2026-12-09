@@ -29,6 +29,11 @@ var signatureAlgorithms = []jose.SignatureAlgorithm{
 	jose.PS256, jose.PS384, jose.PS512,
 }
 
+// SessionTokenCategory is the cat header Clerk sets on session tokens.
+const SessionTokenCategory = "cl_B7d4PD111AAA"
+
+const jwtTemplateCategory = "cl_B7d4PD222AAA"
+
 // AuthorizedPartyHandler is a type that can be used to perform checks
 // on the 'azp' claim.
 type AuthorizedPartyHandler func(string) bool
@@ -125,6 +130,9 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		}
 	}
 	header := parsedToken.Headers[0]
+	if cat := tokenCategory(header); cat != SessionTokenCategory && cat != jwtTemplateCategory {
+		return nil, fmt.Errorf("invalid token category %q", cat)
+	}
 	jwk := params.JWK
 	if jwk == nil {
 		jwk, err = GetJSONWebKey(ctx, &GetJSONWebKeyParams{
@@ -306,6 +314,11 @@ func extractOrganizationPermissions(claims *version2Claims) []string {
 	return organizationPermissions
 }
 
+func tokenCategory(header jose.Header) string {
+	cat, _ := header.ExtraHeaders["cat"].(string)
+	return cat
+}
+
 func isValidIssuer(iss string, proxyURL *string) bool {
 	if proxyURL != nil {
 		return iss == *proxyURL
@@ -364,6 +377,7 @@ func Decode(_ context.Context, params *DecodeParams) (*clerk.UnverifiedToken, er
 	}
 	if len(parsedToken.Headers) > 0 {
 		claims.KeyID = parsedToken.Headers[0].KeyID
+		claims.Category = tokenCategory(parsedToken.Headers[0])
 	}
 	return claims, nil
 }
