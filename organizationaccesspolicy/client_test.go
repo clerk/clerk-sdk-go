@@ -306,7 +306,7 @@ func TestOrganizationAccessPolicyClientCreate_OwnershipVerified(t *testing.T) {
 		Transport: &clerktest.RoundTripper{
 			T:      t,
 			In:     json.RawMessage(`{"domains":["example.com"],"enrollment_mode":"invitation_only","ownership_verified":true}`),
-			Out:    json.RawMessage(`{"object":"organization_access_policy","id":"oenp_123","domains":[{"name":"example.com","affiliation_verified":false,"ownership_verified":true}],"enrollment_mode":"invitation_only"}`),
+			Out:    json.RawMessage(`{"object":"organization_access_policy","id":"oenp_123","domains":[{"name":"example.com","affiliation_verified":false,"affiliation_verified_at":null,"affiliation_verification_strategy":null,"ownership_verified":true,"ownership_verified_at":1765238400000,"ownership_verification_strategy":"backend_api"}],"enrollment_mode":"invitation_only"}`),
 			Method: http.MethodPost,
 			Path:   "/v1/organizations/" + organizationID + "/access_policies",
 		},
@@ -318,5 +318,10 @@ func TestOrganizationAccessPolicyClientCreate_OwnershipVerified(t *testing.T) {
 		OwnershipVerified: clerk.Bool(true),
 	})
 	require.NoError(t, err)
-	require.True(t, policy.Domains[0].OwnershipVerified)
+	domain := policy.Domains[0]
+	require.True(t, domain.OwnershipVerified)
+	require.Equal(t, int64(1765238400000), *domain.OwnershipVerifiedAt)
+	require.Equal(t, "backend_api", *domain.OwnershipVerificationStrategy)
+	require.Nil(t, domain.AffiliationVerifiedAt)
+	require.Nil(t, domain.AffiliationVerificationStrategy)
 }
