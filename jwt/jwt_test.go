@@ -1208,7 +1208,7 @@ func TestVerify_TokenCategory(t *testing.T) {
 	key := rsaTestKey()
 	for _, tc := range []struct {
 		name    string
-		cat     string
+		cat     any
 		wantErr bool
 	}{
 		{name: "session token", cat: SessionTokenCategory},
@@ -1216,11 +1216,13 @@ func TestVerify_TokenCategory(t *testing.T) {
 		{name: "no category", wantErr: true},
 		{name: "M2M token", cat: "cl_B7d4PD333AAA", wantErr: true},
 		{name: "OIDC ID token", cat: "cl_B7d4PD444AAA", wantErr: true},
+		{name: "number category", cat: 111, wantErr: true},
+		{name: "array category", cat: []string{SessionTokenCategory}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			opts := &jose.SignerOptions{}
-			if tc.cat != "" {
+			if tc.cat != nil {
 				opts.WithHeader("cat", tc.cat)
 			}
 			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, opts)

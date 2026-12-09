@@ -1147,9 +1147,9 @@ func TestWithHeaderAuthorization_TokenCategory(t *testing.T) {
 	api.serve(clerktest.ConvertToJWKS(t, key.Public(), kid))
 	opts := []AuthorizationOption{JWKSClient(api.start(t))}
 
-	sign := func(cat string) string {
+	sign := func(cat any) string {
 		signerOpts := (&jose.SignerOptions{}).WithHeader("kid", kid)
-		if cat != "" {
+		if cat != nil {
 			signerOpts.WithHeader("cat", cat)
 		}
 		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, signerOpts)
@@ -1159,7 +1159,7 @@ func TestWithHeaderAuthorization_TokenCategory(t *testing.T) {
 		return token
 	}
 
-	for _, cat := range []string{"", "cl_B7d4PD222AAA", "cl_B7d4PD333AAA", "cl_B7d4PD444AAA"} {
+	for _, cat := range []any{nil, "", "cl_B7d4PD222AAA", "cl_B7d4PD333AAA", "cl_B7d4PD444AAA", 111, []string{"cl_B7d4PD111AAA"}} {
 		status, sub := authorize(t, opts, sign(cat))
 		require.Equal(t, http.StatusUnauthorized, status, cat)
 		require.Empty(t, sub, cat)

@@ -100,8 +100,9 @@ type version2OrganizationClaims struct {
 	FeaturePermissionMappings string `json:"fpm"`
 }
 
-// Verify verifies a Clerk session JWT and returns the parsed
-// clerk.SessionClaims.
+// Verify verifies a Clerk session or JWT template token and returns
+// its claims. To accept only session tokens, check Category from
+// Decode against SessionTokenCategory, or use the http middleware.
 func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, error) {
 	parsedToken, err := jwt.ParseSigned(params.Token, signatureAlgorithms)
 	if err != nil {

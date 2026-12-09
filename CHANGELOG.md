@@ -2,7 +2,7 @@
 
 ## Next release
 
-- Validate the token type from the `cat` header. The `http` middleware now accepts only session tokens and calls the authorization failure handler for any other token, before fetching the JWKS. `jwt.Verify` accepts session tokens and JWT template tokens, and rejects other tokens and tokens without a `cat` header. Add `jwt.SessionTokenCategory` and `clerk.UnverifiedToken.Category`, which `jwt.Decode` fills from the `cat` header.
+- Validate the token category from the `cat` header. The `http` middleware now accepts only session tokens: it rejects JWT template tokens and any other token through the authorization failure handler, before fetching the JWKS. Verify JWT template tokens with `jwt.Verify`, which accepts session and JWT template tokens and rejects other tokens and tokens without a `cat` header. Add `jwt.SessionTokenCategory` and `clerk.UnverifiedToken.Category`, which `jwt.Decode` fills from the `cat` header.
 - `clerktest.SignJWT`, `clerktest.GenerateJWT` and `clerktest.GenerateES256JWT` now set the session token `cat` header. Tokens you sign yourself for tests need `"cat": "cl_B7d4PD111AAA"` in the protected header (`jwt.SessionTokenCategory`) to pass the `http` middleware and `jwt.Verify`.
 
 ## 2.11.1
