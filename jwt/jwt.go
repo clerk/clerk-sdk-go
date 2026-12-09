@@ -100,11 +100,11 @@ type version2OrganizationClaims struct {
 	FeaturePermissionMappings string `json:"fpm"`
 }
 
-// Verify verifies a Clerk session or JWT template token and returns
-// its claims. Other Clerk tokens, such as OAuth access tokens, M2M tokens
-// and OIDC ID tokens, are rejected. To accept only session tokens, check
-// Category from Decode against SessionTokenCategory, or use the http
-// middleware.
+// Verify verifies a Clerk session, JWT template or OAuth access token and
+// returns its claims. Other Clerk tokens, such as M2M tokens and OIDC ID
+// tokens, are rejected. Verify doesn't check an OAuth access token's
+// audience. To accept only session tokens, check Category from Decode
+// against SessionTokenCategory, or use the http middleware.
 func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, error) {
 	parsedToken, err := jwt.ParseSigned(params.Token, signatureAlgorithms)
 	if err != nil {
@@ -114,10 +114,7 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		return nil, fmt.Errorf("missing JWT headers")
 	}
 	header := parsedToken.Headers[0]
-	if cat := tokenCategory(header); cat != SessionTokenCategory && cat != jwtTemplateCategory {
-		if typ, _ := header.ExtraHeaders[jose.HeaderType].(string); typ == "at+jwt" || typ == "application/at+jwt" {
-			return nil, fmt.Errorf("jwt.Verify does not verify OAuth access tokens")
-		}
+	if cat := tokenCategory(header); cat != SessionTokenCategory && cat != jwtTemplateCategory && !(cat == "" && isOAuthAccessToken(header)) {
 		return nil, fmt.Errorf("invalid token category %q", cat)
 	}
 	jwk := params.JWK
@@ -299,6 +296,11 @@ func extractOrganizationPermissions(claims *version2Claims) []string {
 		}
 	}
 	return organizationPermissions
+}
+
+func isOAuthAccessToken(header jose.Header) bool {
+	typ, _ := header.ExtraHeaders[jose.HeaderType].(string)
+	return typ == "at+jwt" || typ == "application/at+jwt"
 }
 
 func tokenCategory(header jose.Header) string {
