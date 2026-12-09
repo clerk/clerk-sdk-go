@@ -1220,8 +1220,11 @@ func TestVerify_TokenCategory(t *testing.T) {
 		{name: "OIDC ID token", cat: "cl_B7d4PD444AAA", wantErr: "invalid token category"},
 		{name: "number category", cat: 111, wantErr: "invalid token category"},
 		{name: "array category", cat: []string{SessionTokenCategory}, wantErr: "invalid token category"},
-		{name: "OAuth access token", typ: "at+jwt", wantErr: "does not verify OAuth access tokens"},
-		{name: "OAuth access token with application typ", typ: "application/at+jwt", wantErr: "does not verify OAuth access tokens"},
+		{name: "OAuth access token", typ: "at+jwt"},
+		{name: "OAuth access token with application typ", typ: "application/at+jwt"},
+		{name: "OAuth typ with M2M category", cat: "cl_B7d4PD333AAA", typ: "at+jwt", wantErr: "invalid token category"},
+		{name: "OAuth typ with OIDC category", cat: "cl_B7d4PD444AAA", typ: "at+jwt", wantErr: "invalid token category"},
+		{name: "other typ without category", typ: "JWT+custom", wantErr: "invalid token category"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
