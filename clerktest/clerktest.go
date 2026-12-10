@@ -148,12 +148,13 @@ func GenerateES256JWT(tb testing.TB, claims any, kid string) (string, crypto.Pub
 // SignJWT creates a JSON web token with the provided claims and key ID,
 // signed by privKey. An *rsa.PrivateKey signs with RS256 and an
 // *ecdsa.PrivateKey on P-256 signs with ES256. Use it to sign several
-// tokens with one key.
+// tokens with one key. Tokens carry the session token cat header.
 func SignJWT(tb testing.TB, privKey crypto.Signer, claims any, kid string) string {
 	tb.Helper()
 
 	signerOpts := &jose.SignerOptions{}
 	signerOpts.WithType("JWT")
+	signerOpts.WithHeader("cat", "cl_B7d4PD111AAA")
 	if kid != "" {
 		signerOpts.WithHeader("kid", kid)
 	}
