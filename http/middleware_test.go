@@ -109,6 +109,7 @@ func TestWithHeaderAuthorization_JWTHeaderType(t *testing.T) {
 		"sid": "sess_123",
 		"sub": "user_123",
 		"iss": "https://clerk.com",
+		"exp": time.Now().Add(time.Hour).Unix(),
 	}
 
 	t.Run("default accepts typ JWT", func(t *testing.T) {
@@ -745,6 +746,7 @@ func TestNeedsSessionReverification_NoFactorVerificationAge(t *testing.T) {
 		"sid": "sess_123",
 		"sub": "user_123",
 		"iss": "https://clerk.com",
+		"exp": time.Now().Add(time.Hour).Unix(),
 	}, clerktest.WithType("JWT"), clerktest.WithRSAPrivateKey(priv), clerktest.WithKID(kid))
 
 	for _, policy := range []clerk.SessionReverificationPolicy{

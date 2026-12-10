@@ -33,7 +33,7 @@ func TestVerify_InvalidParams(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	kid := "kid"
-	token, pubKey := clerktest.GenerateJWT(t, map[string]any{"iss": "https://clerk.com"}, clerktest.WithKID(kid))
+	token, pubKey := clerktest.GenerateJWT(t, map[string]any{"iss": "https://clerk.com", "sub": "user_123", "exp": time.Now().Add(time.Hour).Unix()}, clerktest.WithKID(kid))
 
 	// Verifying with wrong public key for the key.
 	_, err := Verify(ctx, &VerifyParams{
@@ -80,7 +80,7 @@ func TestVerify_InvalidParams(t *testing.T) {
 	require.Error(t, err)
 
 	// Generate a token with an invalid issuer
-	token, pubKey = clerktest.GenerateJWT(t, map[string]any{"iss": "https://whatever.com"}, clerktest.WithKID(kid))
+	token, pubKey = clerktest.GenerateJWT(t, map[string]any{"iss": "https://whatever.com", "sub": "user_123", "exp": time.Now().Add(time.Hour).Unix()}, clerktest.WithKID(kid))
 	// Cannot verify if token has invalid issuer
 	validKey = &clerk.JSONWebKey{
 		Key:       pubKey,
@@ -121,6 +121,8 @@ func TestVerify_InvalidParams(t *testing.T) {
 		t,
 		map[string]any{
 			"iss": "https://clerk.com",
+			"sub": "user_123",
+			"exp": time.Now().Add(time.Hour).Unix(),
 			"azp": "whatever.com",
 		},
 		clerktest.WithKID(kid),
@@ -149,6 +151,7 @@ func TestVerify_JWTHeaderType(t *testing.T) {
 	kid := "kid"
 	tokenClaims := map[string]any{
 		"iss": "https://clerk.com",
+		"exp": time.Now().Add(time.Hour).Unix(),
 		"sub": "user_123",
 	}
 	validKey := func(pubKey any) *clerk.JSONWebKey {
@@ -419,6 +422,7 @@ func TestVerify_CustomClaims(t *testing.T) {
 		"environment": "production",
 		"sub":         "user_123",
 		"iss":         "https://clerk.com",
+		"exp":         time.Now().Add(time.Hour).Unix(),
 	}
 	token, pubKey := clerktest.GenerateJWT(t, tokenClaims, clerktest.WithKID(kid))
 
@@ -622,6 +626,8 @@ func TestVerify_SessionTokenJWKv2(t *testing.T) {
 
 			claims := tc.Claims
 			claims["iss"] = "https://clerk.com"
+			claims["sub"] = "user_123"
+			claims["exp"] = time.Now().Add(time.Hour).Unix()
 			claims["v"] = 2
 			token, pubKey := clerktest.GenerateJWT(t, claims, clerktest.WithKID(kid))
 
@@ -848,6 +854,8 @@ func TestVerify_V2OrganizationPermissionsWideMasks(t *testing.T) {
 
 			claims := map[string]any{
 				"iss": "https://clerk.com",
+				"sub": "user_123",
+				"exp": time.Now().Add(time.Hour).Unix(),
 				"v":   2,
 				"fea": "o:repositories",
 				"o": map[string]any{
@@ -886,6 +894,8 @@ func TestVerify_V2OrganizationPermissionsSharedActionKey(t *testing.T) {
 
 	claims := map[string]any{
 		"iss": "https://clerk.com",
+		"sub": "user_123",
+		"exp": time.Now().Add(time.Hour).Unix(),
 		"v":   2,
 		"fea": "o:leads,o:whatsapp",
 		"o": map[string]any{
@@ -988,6 +998,7 @@ func TestVerify_CallerSuppliedKeySet(t *testing.T) {
 	const kid = "signing-key"
 	token, publicKey := clerktest.GenerateJWT(t, map[string]any{
 		"iss": "https://clerk.example.com",
+		"exp": time.Now().Add(time.Hour).Unix(),
 		"sub": "user_123",
 	}, clerktest.WithKID(kid))
 	otherKey, _, err := ed25519.GenerateKey(rand.Reader)
@@ -1388,6 +1399,29 @@ func TestVerify_OAuthAccessTokens(t *testing.T) {
 			require.NoError(t, err, tc.typ+" "+tc.cat)
 		} else {
 			require.ErrorContains(t, err, tc.wantErr, tc.typ+" "+tc.cat)
+		}
+	}
+}
+
+func TestVerify_RequiresSubAndExp(t *testing.T) {
+	t.Parallel()
+	exp := time.Now().Add(time.Hour).Unix()
+	for _, tc := range []struct {
+		name   string
+		claims map[string]any
+	}{
+		{"handshake", map[string]any{"handshake": []string{"__session=x; Path=/"}}},
+		{"no sub", map[string]any{"iss": "https://clerk.example.com", "exp": exp}},
+		{"no exp", map[string]any{"iss": "https://clerk.example.com", "sub": "user_123"}},
+	} {
+		token, pubKey := clerktest.GenerateJWT(t, tc.claims, clerktest.WithType("JWT"))
+		for _, satellite := range []bool{false, true} {
+			_, err := Verify(context.Background(), &VerifyParams{
+				Token:       token,
+				JWK:         &clerk.JSONWebKey{Key: pubKey, Algorithm: string(jose.RS256)},
+				IsSatellite: satellite,
+			})
+			require.Error(t, err, tc.name)
 		}
 	}
 }

@@ -222,6 +222,9 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 	if params.AuthorizedPartyHandler != nil && !params.AuthorizedPartyHandler(claims.AuthorizedParty) {
 		return nil, fmt.Errorf("invalid authorized party %s", claims.AuthorizedParty)
 	}
+	if claims.Subject == "" || claims.Expiry == nil {
+		return nil, fmt.Errorf("missing sub or exp claim")
+	}
 
 	return claims, nil
 }
