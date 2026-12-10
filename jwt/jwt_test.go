@@ -33,7 +33,7 @@ func TestVerify_InvalidParams(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	kid := "kid"
-	token, pubKey := clerktest.GenerateJWT(t, map[string]any{"iss": "https://clerk.com"}, clerktest.WithKID(kid))
+	token, pubKey := clerktest.GenerateJWT(t, map[string]any{"iss": "https://clerk.com", "sub": "user_123", "exp": time.Now().Add(time.Hour).Unix()}, clerktest.WithKID(kid))
 
 	// Verifying with wrong public key for the key.
 	_, err := Verify(ctx, &VerifyParams{
@@ -80,7 +80,7 @@ func TestVerify_InvalidParams(t *testing.T) {
 	require.Error(t, err)
 
 	// Generate a token with an invalid issuer
-	token, pubKey = clerktest.GenerateJWT(t, map[string]any{"iss": "https://whatever.com"}, clerktest.WithKID(kid))
+	token, pubKey = clerktest.GenerateJWT(t, map[string]any{"iss": "https://whatever.com", "sub": "user_123", "exp": time.Now().Add(time.Hour).Unix()}, clerktest.WithKID(kid))
 	// Cannot verify if token has invalid issuer
 	validKey = &clerk.JSONWebKey{
 		Key:       pubKey,
@@ -121,6 +121,8 @@ func TestVerify_InvalidParams(t *testing.T) {
 		t,
 		map[string]any{
 			"iss": "https://clerk.com",
+			"sub": "user_123",
+			"exp": time.Now().Add(time.Hour).Unix(),
 			"azp": "whatever.com",
 		},
 		clerktest.WithKID(kid),
@@ -149,6 +151,7 @@ func TestVerify_JWTHeaderType(t *testing.T) {
 	kid := "kid"
 	tokenClaims := map[string]any{
 		"iss": "https://clerk.com",
+		"exp": time.Now().Add(time.Hour).Unix(),
 		"sub": "user_123",
 	}
 	validKey := func(pubKey any) *clerk.JSONWebKey {
@@ -419,6 +422,7 @@ func TestVerify_CustomClaims(t *testing.T) {
 		"environment": "production",
 		"sub":         "user_123",
 		"iss":         "https://clerk.com",
+		"exp":         time.Now().Add(time.Hour).Unix(),
 	}
 	token, pubKey := clerktest.GenerateJWT(t, tokenClaims, clerktest.WithKID(kid))
 
@@ -622,6 +626,8 @@ func TestVerify_SessionTokenJWKv2(t *testing.T) {
 
 			claims := tc.Claims
 			claims["iss"] = "https://clerk.com"
+			claims["sub"] = "user_123"
+			claims["exp"] = time.Now().Add(time.Hour).Unix()
 			claims["v"] = 2
 			token, pubKey := clerktest.GenerateJWT(t, claims, clerktest.WithKID(kid))
 
@@ -664,6 +670,7 @@ func TestDecode_KeyID(t *testing.T) {
 	require.Equal(t, "user_123", claims.Subject)
 	require.Equal(t, "https://clerk.com", claims.Issuer)
 	require.Equal(t, kid, claims.KeyID)
+	require.Equal(t, SessionTokenCategory, claims.Category)
 }
 
 // TestDecode_IsUnsafe tests that Decode does not do any validations
@@ -847,6 +854,8 @@ func TestVerify_V2OrganizationPermissionsWideMasks(t *testing.T) {
 
 			claims := map[string]any{
 				"iss": "https://clerk.com",
+				"sub": "user_123",
+				"exp": time.Now().Add(time.Hour).Unix(),
 				"v":   2,
 				"fea": "o:repositories",
 				"o": map[string]any{
@@ -885,6 +894,8 @@ func TestVerify_V2OrganizationPermissionsSharedActionKey(t *testing.T) {
 
 	claims := map[string]any{
 		"iss": "https://clerk.com",
+		"sub": "user_123",
+		"exp": time.Now().Add(time.Hour).Unix(),
 		"v":   2,
 		"fea": "o:leads,o:whatsapp",
 		"o": map[string]any{
@@ -963,7 +974,7 @@ func TestVerify_SignatureAlgorithms(t *testing.T) {
 	} {
 		t.Run(string(tc.alg), func(t *testing.T) {
 			t.Parallel()
-			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.priv}, (&jose.SignerOptions{}).WithType("JWT"))
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.priv}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("cat", SessionTokenCategory))
 			require.NoError(t, err)
 			token, err := josejwt.Signed(signer).Claims(map[string]any{
 				"iss": "https://clerk.example.com",
@@ -987,6 +998,7 @@ func TestVerify_CallerSuppliedKeySet(t *testing.T) {
 	const kid = "signing-key"
 	token, publicKey := clerktest.GenerateJWT(t, map[string]any{
 		"iss": "https://clerk.example.com",
+		"exp": time.Now().Add(time.Hour).Unix(),
 		"sub": "user_123",
 	}, clerktest.WithKID(kid))
 	otherKey, _, err := ed25519.GenerateKey(rand.Reader)
@@ -1051,7 +1063,7 @@ func TestVerify_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 	hs256Token := func(kid string) string {
 		signer, err := jose.NewSigner(
 			jose.SigningKey{Algorithm: jose.HS256, Key: []byte("0123456789abcdef0123456789abcdef")},
-			(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", kid),
+			(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", kid).WithHeader("cat", SessionTokenCategory),
 		)
 		require.NoError(t, err)
 		token, err := josejwt.Signed(signer).Claims(claims).Serialize()
@@ -1160,7 +1172,7 @@ func TestVerify_KeyIncompatibleWithJWKAlgorithmIsRejected(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, (&jose.SignerOptions{}).WithType("JWT"))
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("cat", SessionTokenCategory))
 			require.NoError(t, err)
 			token, err := josejwt.Signed(signer).Claims(map[string]any{
 				"iss": "https://clerk.example.com",
@@ -1202,7 +1214,7 @@ func TestVerify_NilKeysAreRejected(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, (&jose.SignerOptions{}).WithType("JWT"))
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: tc.alg, Key: tc.signKey}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("cat", SessionTokenCategory))
 			require.NoError(t, err)
 			token, err := josejwt.Signed(signer).Claims(map[string]any{
 				"iss": "https://clerk.example.com",
@@ -1304,4 +1316,112 @@ func TestVerify_JWKSKeyOnWrongCurveIsRejected(t *testing.T) {
 		JWKSClient: jwksClient,
 	})
 	require.ErrorContains(t, err, "json web key cannot verify signing algorithm ES256")
+}
+
+func TestVerify_TokenCategory(t *testing.T) {
+	t.Parallel()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name    string
+		cat     any
+		wantErr bool
+	}{
+		{name: "session token", cat: SessionTokenCategory},
+		{name: "JWT template", cat: "cl_B7d4PD222AAA"},
+		{name: "no category", wantErr: true},
+		{name: "M2M token", cat: "cl_B7d4PD333AAA", wantErr: true},
+		{name: "OIDC ID token", cat: "cl_B7d4PD444AAA", wantErr: true},
+		{name: "number category", cat: 111, wantErr: true},
+		{name: "array category", cat: []string{SessionTokenCategory}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts := (&jose.SignerOptions{}).WithType("JWT")
+			if tc.cat != nil {
+				opts.WithHeader("cat", tc.cat)
+			}
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, opts)
+			require.NoError(t, err)
+			token, err := josejwt.Signed(signer).Claims(map[string]any{
+				"iss": "https://clerk.example.com",
+				"sub": "user_123",
+				"exp": time.Now().Add(time.Hour).Unix(),
+			}).Serialize()
+			require.NoError(t, err)
+
+			claims, err := Verify(context.Background(), &VerifyParams{
+				Token: token,
+				JWK:   &clerk.JSONWebKey{Key: key.Public(), Algorithm: string(jose.RS256)},
+			})
+			if tc.wantErr {
+				require.ErrorContains(t, err, "invalid token category")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "user_123", claims.Subject)
+		})
+	}
+}
+
+func TestVerify_OAuthAccessTokens(t *testing.T) {
+	t.Parallel()
+	claims := map[string]any{
+		"iss": "https://clerk.example.com",
+		"sub": "user_123",
+		"exp": time.Now().Add(time.Hour).Unix(),
+	}
+	const m2m, oidc = "cl_B7d4PD333AAA", "cl_B7d4PD444AAA"
+	for _, tc := range []struct {
+		typ     string
+		cat     string
+		params  VerifyParams
+		wantErr string
+	}{
+		{"at+jwt", "", VerifyParams{ExpectedJWTHeaderType: "at+jwt"}, ""},
+		{"application/at+jwt", "", VerifyParams{ExpectedJWTHeaderType: "application/at+jwt"}, ""},
+		{"at+jwt", SessionTokenCategory, VerifyParams{ExpectedJWTHeaderType: "at+jwt"}, ""},
+		{"at+jwt", "", VerifyParams{IgnoreJWTHeaderType: true}, "set ExpectedJWTHeaderType"},
+		{"at+jwt", "", VerifyParams{ExpectedJWTHeaderType: "at+jwt", IgnoreJWTHeaderType: true}, "set ExpectedJWTHeaderType"},
+		{"at+jwt", m2m, VerifyParams{ExpectedJWTHeaderType: "at+jwt"}, "invalid token category"},
+		{"at+jwt", oidc, VerifyParams{ExpectedJWTHeaderType: "at+jwt"}, "invalid token category"},
+		{"at+jwt", m2m, VerifyParams{IgnoreJWTHeaderType: true}, "invalid token category"},
+		{"JWT", "", VerifyParams{}, "invalid token category"},
+		{"JWT+custom", "", VerifyParams{ExpectedJWTHeaderType: "JWT+custom"}, "invalid token category"},
+		{"JWT+custom", "", VerifyParams{IgnoreJWTHeaderType: true}, "invalid token category"},
+	} {
+		token, pubKey := clerktest.GenerateJWT(t, claims, clerktest.WithType(tc.typ), clerktest.WithCategory(tc.cat))
+		params := tc.params
+		params.Token = token
+		params.JWK = &clerk.JSONWebKey{Key: pubKey, Algorithm: string(jose.RS256)}
+		_, err := Verify(context.Background(), &params)
+		if tc.wantErr == "" {
+			require.NoError(t, err, tc.typ+" "+tc.cat)
+		} else {
+			require.ErrorContains(t, err, tc.wantErr, tc.typ+" "+tc.cat)
+		}
+	}
+}
+
+func TestVerify_RequiresSubAndExp(t *testing.T) {
+	t.Parallel()
+	exp := time.Now().Add(time.Hour).Unix()
+	for _, tc := range []struct {
+		name   string
+		claims map[string]any
+	}{
+		{"handshake", map[string]any{"handshake": []string{"__session=x; Path=/"}}},
+		{"no sub", map[string]any{"iss": "https://clerk.example.com", "exp": exp}},
+		{"no exp", map[string]any{"iss": "https://clerk.example.com", "sub": "user_123"}},
+	} {
+		token, pubKey := clerktest.GenerateJWT(t, tc.claims, clerktest.WithType("JWT"))
+		for _, satellite := range []bool{false, true} {
+			_, err := Verify(context.Background(), &VerifyParams{
+				Token:       token,
+				JWK:         &clerk.JSONWebKey{Key: pubKey, Algorithm: string(jose.RS256)},
+				IsSatellite: satellite,
+			})
+			require.Error(t, err, tc.name)
+		}
+	}
 }
