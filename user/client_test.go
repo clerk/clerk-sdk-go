@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -1083,19 +1084,28 @@ func TestUserClientSendEmail_RefusesBeforeSending(t *testing.T) {
 		}),
 	}
 	client := NewClient(config)
-	message := SendEmailParams{From: emailpkg.Mailbox{Address: "hello@acme.com"}, Subject: "Hi", Text: "Hi"}
 
-	_, err := client.SendEmail(context.Background(), "", &message)
+	_, err := client.SendEmail(context.Background(), "", &SendEmailParams{From: emailpkg.Mailbox{Address: "hello@acme.com"}, Subject: "Hi", Text: "Hi"})
 	require.ErrorContains(t, err, "user ID is required")
 
 	_, err = client.SendEmail(context.Background(), "user_123", nil)
 	require.ErrorContains(t, err, "params are required")
+}
 
-	addressed := message
-	addressed.To = emailpkg.Recipient{Address: "someone-else@acme.com"}
-	_, err = client.SendEmail(context.Background(), "user_123", &addressed)
-	require.ErrorContains(t, err, "leave params.To empty")
-	require.Equal(t, emailpkg.Recipient{Address: "someone-else@acme.com"}, addressed.To)
+// SendEmailParams copies every email.SendParams field except To. A new field
+// on email.SendParams fails this test until SendEmail passes it through.
+func TestSendEmailParamsMatchEmailSendParams(t *testing.T) {
+	t.Parallel()
+	fields := func(typ reflect.Type) map[string]reflect.Type {
+		out := map[string]reflect.Type{}
+		for i := 0; i < typ.NumField(); i++ {
+			if f := typ.Field(i); f.IsExported() && !f.Anonymous && f.Name != "To" {
+				out[f.Name] = f.Type
+			}
+		}
+		return out
+	}
+	require.Equal(t, fields(reflect.TypeOf(emailpkg.SendParams{})), fields(reflect.TypeOf(SendEmailParams{})))
 }
 
 type sendEmailRoundTripper struct {

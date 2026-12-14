@@ -241,13 +241,26 @@ func (c *Client) ReplaceMetadata(ctx context.Context, id string, params *Replace
 	return resource, err
 }
 
-// SendEmailParams is the email for SendEmail. Leave To empty: SendEmail sets
-// it to the user's ID.
-type SendEmailParams = email.SendParams
+// SendEmailParams is the email for SendEmail: the fields of email.SendParams
+// except To, since the user is the recipient.
+type SendEmailParams struct {
+	// IdempotencyKey deduplicates retries of the same logical send. See
+	// email.SendParams.IdempotencyKey.
+	IdempotencyKey string
+	// From must use the instance's exact verified production sending domain.
+	From email.Mailbox
+	// ReplyTo, when set, is the address replies go to.
+	ReplyTo *email.Mailbox
+	// Subject is limited to 998 characters.
+	Subject string
+	// At least one of HTML and Text is required. Their combined UTF-8 encoding
+	// is limited to 50,000 bytes.
+	HTML string
+	Text string
+}
 
 // SendEmail sends a transactional email to the user's primary email address.
-// It sends the same request as email.Send with To set to the user's ID, so
-// leave params.To empty.
+// It sends the same request as email.Send with To set to the user's ID.
 //
 // Experimental: This method calls an internal, not-yet-public endpoint and is
 // subject to change. It is advised to pin the SDK version to avoid breaking
@@ -259,12 +272,15 @@ func (c *Client) SendEmail(ctx context.Context, userID string, params *SendEmail
 	if params == nil {
 		return nil, errors.New("user: send email params are required")
 	}
-	if params.To != (email.Recipient{}) {
-		return nil, errors.New("user: SendEmail sends to the user ID; leave params.To empty")
-	}
-	send := *params
-	send.To = email.Recipient{UserID: userID}
-	return (&email.Client{Backend: c.Backend}).Send(ctx, &send)
+	return (&email.Client{Backend: c.Backend}).Send(ctx, &email.SendParams{
+		IdempotencyKey: params.IdempotencyKey,
+		To:             email.Recipient{UserID: userID},
+		From:           params.From,
+		ReplyTo:        params.ReplyTo,
+		Subject:        params.Subject,
+		HTML:           params.HTML,
+		Text:           params.Text,
+	})
 }
 
 // Delete deletes a user.

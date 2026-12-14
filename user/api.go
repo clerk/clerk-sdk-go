@@ -49,8 +49,7 @@ func ReplaceMetadata(ctx context.Context, id string, params *ReplaceMetadataPara
 }
 
 // SendEmail sends a transactional email to the user's primary email address.
-// It sends the same request as email.Send with To set to the user's ID, so
-// leave params.To empty.
+// It sends the same request as email.Send with To set to the user's ID.
 //
 // Experimental: This method calls an internal, not-yet-public endpoint and is
 // subject to change. It is advised to pin the SDK version to avoid breaking
