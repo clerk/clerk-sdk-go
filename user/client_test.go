@@ -1052,8 +1052,10 @@ func TestUserClientSendEmail(t *testing.T) {
 				T: t,
 				In: json.RawMessage(`{
 					"to": {"user_id": "user_123"},
-					"from": {"address": "hello@acme.com"},
+					"from": {"address": "hello@acme.com", "name": "Acme"},
+					"reply_to": {"address": "support@help.acme.com", "name": "Acme Support"},
 					"subject": "Welcome",
+					"html": "<p>Hi</p>",
 					"text": "Hi"
 				}`),
 				Out:    json.RawMessage(`{"id":"ema_123","object":"email","user_id":"user_123","status":"queued","delivered_by_clerk":true}`),
@@ -1065,8 +1067,10 @@ func TestUserClientSendEmail(t *testing.T) {
 	client := NewClient(config)
 	email, err := client.SendEmail(context.Background(), "user_123", &SendEmailParams{
 		IdempotencyKey: "welcome_user_123",
-		From:           emailpkg.Mailbox{Address: "hello@acme.com"},
+		From:           emailpkg.Mailbox{Address: "hello@acme.com", Name: clerk.String("Acme")},
+		ReplyTo:        &emailpkg.Mailbox{Address: "support@help.acme.com", Name: clerk.String("Acme Support")},
 		Subject:        "Welcome",
+		HTML:           "<p>Hi</p>",
 		Text:           "Hi",
 	})
 	require.NoError(t, err)
@@ -1092,20 +1096,23 @@ func TestUserClientSendEmail_RefusesBeforeSending(t *testing.T) {
 	require.ErrorContains(t, err, "params are required")
 }
 
-// SendEmailParams copies every email.SendParams field except To. A new field
-// on email.SendParams fails this test until SendEmail passes it through.
+// SendEmailParams has every email.SendParams field except To. A new field on
+// email.SendParams fails this test until SendEmailParams has it too;
+// TestUserClientSendEmail checks that SendEmail forwards each one.
 func TestSendEmailParamsMatchEmailSendParams(t *testing.T) {
 	t.Parallel()
-	fields := func(typ reflect.Type) map[string]reflect.Type {
+	fields := func(typ reflect.Type, skip string) map[string]reflect.Type {
 		out := map[string]reflect.Type{}
 		for i := 0; i < typ.NumField(); i++ {
-			if f := typ.Field(i); f.IsExported() && !f.Anonymous && f.Name != "To" {
-				out[f.Name] = f.Type
+			f := typ.Field(i)
+			if f.Type == reflect.TypeOf(clerk.APIParams{}) || f.Name == skip {
+				continue
 			}
+			out[f.Name] = f.Type
 		}
 		return out
 	}
-	require.Equal(t, fields(reflect.TypeOf(emailpkg.SendParams{})), fields(reflect.TypeOf(SendEmailParams{})))
+	require.Equal(t, fields(reflect.TypeOf(emailpkg.SendParams{}), "To"), fields(reflect.TypeOf(SendEmailParams{}), ""))
 }
 
 type sendEmailRoundTripper struct {

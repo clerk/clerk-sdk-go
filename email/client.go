@@ -57,7 +57,8 @@ type SendParams struct {
 	To             Recipient `json:"to"`
 	// From must use the instance's exact verified production sending domain.
 	From Mailbox `json:"from"`
-	// ReplyTo, when set, must use the same verified production domain as From.
+	// ReplyTo, when set, is where replies go. It may use another domain than
+	// From; Clerk doesn't receive mail for it.
 	ReplyTo *Mailbox `json:"reply_to,omitempty"`
 	// Subject is limited to 998 characters.
 	Subject string `json:"subject"`

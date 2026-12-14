@@ -243,13 +243,18 @@ func (c *Client) ReplaceMetadata(ctx context.Context, id string, params *Replace
 
 // SendEmailParams is the email for SendEmail: the fields of email.SendParams
 // except To, since the user is the recipient.
+//
+// Experimental: The Email API is internal and not yet public. It is subject
+// to change. It is advised to pin the SDK version to avoid breaking changes.
+// See https://clerk.com/docs/pinning.
 type SendEmailParams struct {
 	// IdempotencyKey deduplicates retries of the same logical send. See
 	// email.SendParams.IdempotencyKey.
 	IdempotencyKey string
 	// From must use the instance's exact verified production sending domain.
 	From email.Mailbox
-	// ReplyTo, when set, is the address replies go to.
+	// ReplyTo, when set, is where replies go. It may use another domain than
+	// From; Clerk doesn't receive mail for it.
 	ReplyTo *email.Mailbox
 	// Subject is limited to 998 characters.
 	Subject string
