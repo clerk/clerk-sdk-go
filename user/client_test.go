@@ -13,6 +13,7 @@ import (
 
 	"github.com/clerk/clerk-sdk-go/v3"
 	"github.com/clerk/clerk-sdk-go/v3/clerktest"
+	emailpkg "github.com/clerk/clerk-sdk-go/v3/email"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1037,4 +1038,80 @@ func TestUserClientUnsetPasswordCompromised(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, userID, user.ID)
 	require.False(t, *user.RequiresPasswordReset)
+}
+
+func TestUserClientSendEmail(t *testing.T) {
+	t.Parallel()
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &sendEmailRoundTripper{
+			t:                  t,
+			wantIdempotencyKey: "welcome_user_123",
+			next: &clerktest.RoundTripper{
+				T: t,
+				In: json.RawMessage(`{
+					"to": {"user_id": "user_123"},
+					"from": {"address": "hello@acme.com"},
+					"subject": "Welcome",
+					"text": "Hi"
+				}`),
+				Out:    json.RawMessage(`{"id":"ema_123","object":"email","user_id":"user_123","status":"queued","delivered_by_clerk":true}`),
+				Method: http.MethodPost,
+				Path:   "/v1/email",
+			},
+		},
+	}
+	client := NewClient(config)
+	email, err := client.SendEmail(context.Background(), "user_123", &SendEmailParams{
+		IdempotencyKey: "welcome_user_123",
+		From:           emailpkg.Mailbox{Address: "hello@acme.com"},
+		Subject:        "Welcome",
+		Text:           "Hi",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "ema_123", email.ID)
+	require.Equal(t, "user_123", *email.UserID)
+}
+
+func TestUserClientSendEmail_RefusesBeforeSending(t *testing.T) {
+	t.Parallel()
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			t.Fatal("SendEmail must not send a request")
+			return nil, nil
+		}),
+	}
+	client := NewClient(config)
+	message := SendEmailParams{From: emailpkg.Mailbox{Address: "hello@acme.com"}, Subject: "Hi", Text: "Hi"}
+
+	_, err := client.SendEmail(context.Background(), "", &message)
+	require.ErrorContains(t, err, "user ID is required")
+
+	_, err = client.SendEmail(context.Background(), "user_123", nil)
+	require.ErrorContains(t, err, "params are required")
+
+	addressed := message
+	addressed.To = emailpkg.Recipient{Address: "someone-else@acme.com"}
+	_, err = client.SendEmail(context.Background(), "user_123", &addressed)
+	require.ErrorContains(t, err, "leave params.To empty")
+	require.Equal(t, emailpkg.Recipient{Address: "someone-else@acme.com"}, addressed.To)
+}
+
+type sendEmailRoundTripper struct {
+	t                  testing.TB
+	wantIdempotencyKey string
+	next               http.RoundTripper
+}
+
+func (rt *sendEmailRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	rt.t.Helper()
+	require.Equal(rt.t, rt.wantIdempotencyKey, req.Header.Get("Idempotency-Key"))
+	return rt.next.RoundTrip(req)
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }

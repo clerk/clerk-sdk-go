@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 
 	"github.com/clerk/clerk-sdk-go/v3"
+	"github.com/clerk/clerk-sdk-go/v3/email"
 )
 
 //go:generate go run ../cmd/gen/main.go
@@ -237,6 +239,32 @@ func (c *Client) ReplaceMetadata(ctx context.Context, id string, params *Replace
 	resource := &clerk.User{}
 	err = c.Backend.Call(ctx, req, resource)
 	return resource, err
+}
+
+// SendEmailParams is the email for SendEmail. Leave To empty: SendEmail sets
+// it to the user's ID.
+type SendEmailParams = email.SendParams
+
+// SendEmail sends a transactional email to the user's primary email address.
+// It sends the same request as email.Send with To set to the user's ID, so
+// leave params.To empty.
+//
+// Experimental: This method calls an internal, not-yet-public endpoint and is
+// subject to change. It is advised to pin the SDK version to avoid breaking
+// changes. See https://clerk.com/docs/pinning.
+func (c *Client) SendEmail(ctx context.Context, userID string, params *SendEmailParams) (*clerk.Email, error) {
+	if userID == "" {
+		return nil, errors.New("user: user ID is required")
+	}
+	if params == nil {
+		return nil, errors.New("user: send email params are required")
+	}
+	if params.To != (email.Recipient{}) {
+		return nil, errors.New("user: SendEmail sends to the user ID; leave params.To empty")
+	}
+	send := *params
+	send.To = email.Recipient{UserID: userID}
+	return (&email.Client{Backend: c.Backend}).Send(ctx, &send)
 }
 
 // Delete deletes a user.
