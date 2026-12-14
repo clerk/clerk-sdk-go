@@ -6,8 +6,8 @@
 - Add experimental `user.SendEmail`, which sends a transactional email to a user's primary email address. `user.SendEmailParams` has the fields of `email.SendParams` except `To`.
 - Add `CC`, `BCC`, `Headers` and `Attachments` to the experimental `email.SendParams` and `user.SendEmailParams`, and add `email.Attachment`.
 - Add `clerk.APIRequest.SetIdempotencyKey`, which sets a request's `Idempotency-Key` header.
-- Validate the token category from the `cat` header. The `http` middleware now accepts only session tokens: it rejects JWT template tokens and any other token through the authorization failure handler, before fetching the JWKS. Verify JWT template tokens with `jwt.Verify`, which accepts session and JWT template tokens and rejects other tokens and tokens without a `cat` header, except OAuth access tokens (`typ: at+jwt`), which have no `cat` header and still pass. `jwt.Verify` also rejects tokens without a `sub` or `exp` claim. Add `jwt.SessionTokenCategory` and `clerk.UnverifiedToken.Category`, which `jwt.Decode` fills from the `cat` header.
-- `clerktest.SignJWT`, `clerktest.GenerateJWT` and `clerktest.GenerateES256JWT` now set the session token `cat` header. Tokens you sign yourself for tests need `"cat": "cl_B7d4PD111AAA"` in the protected header (`jwt.SessionTokenCategory`) to pass the `http` middleware and `jwt.Verify`.
+- Security: `jwt.Verify` and the `http` middleware now reject tokens whose `cat` header marks them as a different kind of Clerk token, such as M2M tokens and OIDC ID tokens. The `http` middleware also rejects OAuth access tokens (`typ: at+jwt`). Session tokens, JWT template tokens and tokens without a `cat` header are accepted as before. If you verified M2M tokens this way, use `m2m_token.Verify`. If you verified OAuth access tokens with the middleware, call `jwt.Verify` and check the `aud` claim.
+- Add `jwt.SessionTokenCategory`, and `clerk.UnverifiedToken.Category` and `clerk.UnverifiedToken.Type`, which `jwt.Decode` fills from the `cat` and `typ` headers.
 
 ## 2.11.1
 

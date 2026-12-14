@@ -78,7 +78,7 @@ func WithHeaderAuthorization(opts ...AuthorizationOption) func(http.Handler) htt
 				next.ServeHTTP(w, r)
 				return
 			}
-			if decoded.Category != jwt.SessionTokenCategory {
+			if decoded.Type == "at+jwt" || decoded.Type == "application/at+jwt" {
 				params.AuthorizationFailureHandler.ServeHTTP(w, r)
 				return
 			}

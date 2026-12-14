@@ -1147,7 +1147,7 @@ func TestWithHeaderAuthorization_TokenCategory(t *testing.T) {
 	api.serve(clerktest.ConvertToJWKS(t, key.Public(), kid))
 	opts := []AuthorizationOption{JWKSClient(api.start(t))}
 
-	signTyped := func(cat any, typ jose.ContentType) string {
+	sign := func(cat any, typ jose.ContentType) string {
 		signerOpts := (&jose.SignerOptions{}).WithHeader("kid", kid)
 		if cat != nil {
 			signerOpts.WithHeader("cat", cat)
@@ -1161,47 +1161,23 @@ func TestWithHeaderAuthorization_TokenCategory(t *testing.T) {
 		require.NoError(t, err)
 		return token
 	}
-	sign := func(cat any) string { return signTyped(cat, "") }
 
-	for _, cat := range []any{nil, "", "cl_B7d4PD222AAA", "cl_B7d4PD333AAA", "cl_B7d4PD444AAA", 111, []string{"cl_B7d4PD111AAA"}} {
-		status, sub := authorize(t, opts, sign(cat))
-		require.Equal(t, http.StatusUnauthorized, status, cat)
-		require.Empty(t, sub, cat)
-	}
 	for _, typ := range []jose.ContentType{"at+jwt", "application/at+jwt"} {
-		status, sub := authorize(t, opts, signTyped(nil, typ))
+		status, sub := authorize(t, opts, sign(nil, typ))
 		require.Equal(t, http.StatusUnauthorized, status, typ)
 		require.Empty(t, sub, typ)
 	}
 	require.Equal(t, 0, api.totalRequests())
 
-	status, sub := authorize(t, opts, sign("cl_B7d4PD111AAA"))
-	require.Equal(t, http.StatusOK, status)
-	require.Equal(t, "user_123", sub)
-}
+	for _, cat := range []any{"", "cl_B7d4PD333AAA", "cl_B7d4PD444AAA", 111, []string{"cl_B7d4PD111AAA"}} {
+		status, sub := authorize(t, opts, sign(cat, ""))
+		require.Equal(t, http.StatusUnauthorized, status, cat)
+		require.Empty(t, sub, cat)
+	}
 
-func TestRequireHeaderAuthorization_JWTTemplateIsRejected(t *testing.T) {
-	key := rsaTestKey()
-	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.RS256, Key: key},
-		(&jose.SignerOptions{}).WithHeader("kid", "ins_abc").WithHeader("cat", "cl_B7d4PD222AAA"),
-	)
-	require.NoError(t, err)
-	token, err := josejwt.Signed(signer).Claims(sessionClaims("user_123")).Serialize()
-	require.NoError(t, err)
-
-	pubKey, err := x509.MarshalPKIXPublicKey(key.Public())
-	require.NoError(t, err)
-	ts := httptest.NewServer(RequireHeaderAuthorization(JSONWebKey(base64.StdEncoding.EncodeToString(pubKey)))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})))
-	defer ts.Close()
-
-	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
-	require.NoError(t, err)
-	req.Header.Set("Authorization", "Bearer "+token)
-	res, err := ts.Client().Do(req)
-	require.NoError(t, err)
-	defer func() { _ = res.Body.Close() }()
-	require.Equal(t, http.StatusUnauthorized, res.StatusCode)
+	for _, cat := range []any{nil, "cl_B7d4PD111AAA", "cl_B7d4PD222AAA"} {
+		status, sub := authorize(t, opts, sign(cat, ""))
+		require.Equal(t, http.StatusOK, status, cat)
+		require.Equal(t, "user_123", sub, cat)
+	}
 }

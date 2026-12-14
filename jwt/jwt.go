@@ -100,11 +100,12 @@ type version2OrganizationClaims struct {
 	FeaturePermissionMappings string `json:"fpm"`
 }
 
-// Verify verifies a Clerk session, JWT template or OAuth access token and
-// returns its claims. Other Clerk tokens, such as M2M tokens and OIDC ID
-// tokens, are rejected. Verify doesn't check an OAuth access token's
-// audience. To accept only session tokens, check Category from Decode
-// against SessionTokenCategory, or use the http middleware.
+// Verify verifies a Clerk session JWT and returns the parsed
+// clerk.SessionClaims. Tokens whose cat header marks another kind of
+// Clerk token, such as M2M tokens and OIDC ID tokens, are rejected.
+// Verify also accepts JWT template and OAuth access tokens, and doesn't
+// check an OAuth access token's audience. To accept only session tokens,
+// check Category from Decode against SessionTokenCategory.
 func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, error) {
 	parsedToken, err := jwt.ParseSigned(params.Token, signatureAlgorithms)
 	if err != nil {
@@ -114,8 +115,8 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		return nil, fmt.Errorf("missing JWT headers")
 	}
 	header := parsedToken.Headers[0]
-	if cat := tokenCategory(header); cat != SessionTokenCategory && cat != jwtTemplateCategory && !(cat == "" && isOAuthAccessToken(header)) {
-		return nil, fmt.Errorf("invalid token category %q", cat)
+	if cat, ok := header.ExtraHeaders["cat"]; ok && cat != SessionTokenCategory && cat != jwtTemplateCategory {
+		return nil, fmt.Errorf("invalid token category %v", cat)
 	}
 	jwk := params.JWK
 	if jwk == nil {
@@ -195,9 +196,6 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 
 	if params.AuthorizedPartyHandler != nil && !params.AuthorizedPartyHandler(claims.AuthorizedParty) {
 		return nil, fmt.Errorf("invalid authorized party %s", claims.AuthorizedParty)
-	}
-	if claims.Subject == "" || claims.Expiry == nil {
-		return nil, fmt.Errorf("missing sub or exp claim")
 	}
 
 	return claims, nil
@@ -301,11 +299,6 @@ func extractOrganizationPermissions(claims *version2Claims) []string {
 	return organizationPermissions
 }
 
-func isOAuthAccessToken(header jose.Header) bool {
-	typ, _ := header.ExtraHeaders[jose.HeaderType].(string)
-	return typ == "at+jwt" || typ == "application/at+jwt"
-}
-
 func tokenCategory(header jose.Header) string {
 	cat, _ := header.ExtraHeaders["cat"].(string)
 	return cat
@@ -352,6 +345,7 @@ func Decode(_ context.Context, params *DecodeParams) (*clerk.UnverifiedToken, er
 	if len(parsedToken.Headers) > 0 {
 		claims.KeyID = parsedToken.Headers[0].KeyID
 		claims.Category = tokenCategory(parsedToken.Headers[0])
+		claims.Type, _ = parsedToken.Headers[0].ExtraHeaders[jose.HeaderType].(string)
 	}
 	return claims, nil
 }
