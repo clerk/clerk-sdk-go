@@ -262,6 +262,15 @@ type SendEmailParams struct {
 	// is limited to 50,000 bytes.
 	HTML string
 	Text string
+	// CC and BCC are email addresses without display names. An email has at
+	// most 50 recipients including the user, with no address twice.
+	CC  []string
+	BCC []string
+	// Headers holds up to 20 threading, unsubscribe or custom X-* headers.
+	// Clerk refuses headers that control the email provider.
+	Headers map[string]string
+	// Attachments holds up to 10 files, together up to 1 MiB.
+	Attachments []email.Attachment
 }
 
 // SendEmail sends a transactional email to the user's primary email address.
@@ -285,6 +294,10 @@ func (c *Client) SendEmail(ctx context.Context, userID string, params *SendEmail
 		Subject:        params.Subject,
 		HTML:           params.HTML,
 		Text:           params.Text,
+		CC:             params.CC,
+		BCC:            params.BCC,
+		Headers:        params.Headers,
+		Attachments:    params.Attachments,
 	})
 }
 

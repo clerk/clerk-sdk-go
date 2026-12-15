@@ -45,6 +45,15 @@ type Recipient struct {
 	UserID string `json:"user_id,omitempty"`
 }
 
+// Attachment is a file attached to an email.
+type Attachment struct {
+	// Filename is the name the recipient sees: up to 255 bytes, without path
+	// separators or control characters.
+	Filename string `json:"filename"`
+	// Content is the file's raw bytes. Don't base64-encode it; the SDK does.
+	Content []byte `json:"content"`
+}
+
 type SendParams struct {
 	clerk.APIParams
 	// IdempotencyKey deduplicates retries of the same logical send. Reuse a
@@ -66,6 +75,15 @@ type SendParams struct {
 	// is limited to 50,000 bytes.
 	HTML string `json:"html,omitempty"`
 	Text string `json:"text,omitempty"`
+	// CC and BCC are email addresses without display names. An email has at
+	// most 50 recipients across To, CC and BCC, with no address twice.
+	CC  []string `json:"cc,omitempty"`
+	BCC []string `json:"bcc,omitempty"`
+	// Headers holds up to 20 threading, unsubscribe or custom X-* headers.
+	// Clerk refuses headers that control the email provider.
+	Headers map[string]string `json:"headers,omitempty"`
+	// Attachments holds up to 10 files, together up to 1 MiB.
+	Attachments []Attachment `json:"attachments,omitempty"`
 }
 
 // Send sends a transactional email.
