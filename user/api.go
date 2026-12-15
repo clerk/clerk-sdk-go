@@ -54,6 +54,16 @@ func ReplaceMetadata(ctx context.Context, id string, params *ReplaceMetadataPara
 	return getClient().ReplaceMetadata(ctx, id, params)
 }
 
+// SendEmail sends a transactional email to the user's primary email address.
+// It sends the same request as email.Send with To set to the user's ID.
+//
+// Experimental: This method calls an internal, not-yet-public endpoint and is
+// subject to change. It is advised to pin the SDK version to avoid breaking
+// changes. See https://clerk.com/docs/pinning.
+func SendEmail(ctx context.Context, userID string, params *SendEmailParams) (*clerk.Email, error) {
+	return getClient().SendEmail(ctx, userID, params)
+}
+
 // Delete deletes a user.
 func Delete(ctx context.Context, id string) (*clerk.DeletedResource, error) {
 	return getClient().Delete(ctx, id)

@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/clerk/clerk-sdk-go/v2/clerktest"
+	emailpkg "github.com/clerk/clerk-sdk-go/v2/email"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1225,4 +1227,96 @@ func TestUserClientRemovePassword(t *testing.T) {
 			require.Equal(t, "user", updatedUser.Object)
 		})
 	}
+}
+
+func TestUserClientSendEmail(t *testing.T) {
+	t.Parallel()
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &sendEmailRoundTripper{
+			t:                  t,
+			wantIdempotencyKey: "welcome_user_123",
+			next: &clerktest.RoundTripper{
+				T: t,
+				In: json.RawMessage(`{
+					"to": {"user_id": "user_123"},
+					"from": {"address": "hello@acme.com", "name": "Acme"},
+					"reply_to": {"address": "support@help.acme.com", "name": "Acme Support"},
+					"subject": "Welcome",
+					"html": "<p>Hi</p>",
+					"text": "Hi"
+				}`),
+				Out:    json.RawMessage(`{"id":"ema_123","object":"email","user_id":"user_123","status":"queued","delivered_by_clerk":true}`),
+				Method: http.MethodPost,
+				Path:   "/v1/email",
+			},
+		},
+	}
+	client := NewClient(config)
+	email, err := client.SendEmail(context.Background(), "user_123", &SendEmailParams{
+		IdempotencyKey: "welcome_user_123",
+		From:           emailpkg.Mailbox{Address: "hello@acme.com", Name: clerk.String("Acme")},
+		ReplyTo:        &emailpkg.Mailbox{Address: "support@help.acme.com", Name: clerk.String("Acme Support")},
+		Subject:        "Welcome",
+		HTML:           "<p>Hi</p>",
+		Text:           "Hi",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "ema_123", email.ID)
+	require.Equal(t, "user_123", *email.UserID)
+}
+
+func TestUserClientSendEmail_RefusesBeforeSending(t *testing.T) {
+	t.Parallel()
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			t.Fatal("SendEmail must not send a request")
+			return nil, nil
+		}),
+	}
+	client := NewClient(config)
+
+	_, err := client.SendEmail(context.Background(), "", &SendEmailParams{From: emailpkg.Mailbox{Address: "hello@acme.com"}, Subject: "Hi", Text: "Hi"})
+	require.ErrorContains(t, err, "user ID is required")
+
+	_, err = client.SendEmail(context.Background(), "user_123", nil)
+	require.ErrorContains(t, err, "params are required")
+}
+
+// SendEmailParams has every email.SendParams field except To. A new field on
+// email.SendParams fails this test until SendEmailParams has it too;
+// TestUserClientSendEmail checks that SendEmail forwards each one.
+func TestSendEmailParamsMatchEmailSendParams(t *testing.T) {
+	t.Parallel()
+	fields := func(typ reflect.Type, skip string) map[string]reflect.Type {
+		out := map[string]reflect.Type{}
+		for i := 0; i < typ.NumField(); i++ {
+			f := typ.Field(i)
+			if f.Type == reflect.TypeOf(clerk.APIParams{}) || f.Name == skip {
+				continue
+			}
+			out[f.Name] = f.Type
+		}
+		return out
+	}
+	require.Equal(t, fields(reflect.TypeOf(emailpkg.SendParams{}), "To"), fields(reflect.TypeOf(SendEmailParams{}), ""))
+}
+
+type sendEmailRoundTripper struct {
+	t                  testing.TB
+	wantIdempotencyKey string
+	next               http.RoundTripper
+}
+
+func (rt *sendEmailRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	rt.t.Helper()
+	require.Equal(rt.t, rt.wantIdempotencyKey, req.Header.Get("Idempotency-Key"))
+	return rt.next.RoundTrip(req)
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
