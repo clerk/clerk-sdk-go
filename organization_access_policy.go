@@ -1,9 +1,17 @@
 package clerk
 
+// OrganizationAccessPolicyDomain is one domain a policy lists. Each proof's
+// VerifiedAt is in Unix milliseconds. Its VerificationStrategy is backend_api
+// when the proof was set through the Backend API without a challenge. Both
+// are nil until the proof exists.
 type OrganizationAccessPolicyDomain struct {
-	Name                string `json:"name"`
-	AffiliationVerified bool   `json:"affiliation_verified"`
-	OwnershipVerified   bool   `json:"ownership_verified"`
+	Name                            string  `json:"name"`
+	AffiliationVerified             bool    `json:"affiliation_verified"`
+	AffiliationVerifiedAt           *int64  `json:"affiliation_verified_at"`
+	AffiliationVerificationStrategy *string `json:"affiliation_verification_strategy"`
+	OwnershipVerified               bool    `json:"ownership_verified"`
+	OwnershipVerifiedAt             *int64  `json:"ownership_verified_at"`
+	OwnershipVerificationStrategy   *string `json:"ownership_verification_strategy"`
 }
 
 type OrganizationAccessPolicyConnection struct {
