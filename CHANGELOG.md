@@ -4,6 +4,7 @@
 
 - Add experimental support for transactional email with the new `email` package. `email.Send` sends an email to an `Address` or to a `UserID`, whose primary email address Clerk looks up. Set `IdempotencyKey` to retry a send safely. `email.Get` returns a sent email and its status.
 - Add experimental `user.SendEmail`, which sends a transactional email to a user's primary email address. `user.SendEmailParams` has the fields of `email.SendParams` except `To`.
+- Add `CC`, `BCC`, `Headers` and `Attachments` to the experimental `email.SendParams` and `user.SendEmailParams`, and add `email.Attachment`.
 - Add `clerk.APIRequest.SetIdempotencyKey`, which sets a request's `Idempotency-Key` header.
 
 ## 2.11.1

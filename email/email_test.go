@@ -32,7 +32,11 @@ func TestEmailSend(t *testing.T) {
 			"from": {"address": "noreply@acme.com", "name": "Acme"},
 			"reply_to": {"address": "support@acme.com", "name": "Acme Support"},
 			"subject": "Hello",
-			"html": "<p>hi</p>"
+			"html": "<p>hi</p>",
+			"cc": ["team@acme.com"],
+			"bcc": ["archive@acme.com"],
+			"headers": {"X-Order-ID": "123"},
+			"attachments": [{"filename": "receipt.txt", "content": "VG90YWw6ICQ1"}]
 		}`),
 		Out: json.RawMessage(`{
 			"id": "ema_123",
@@ -64,6 +68,10 @@ func TestEmailSend(t *testing.T) {
 		ReplyTo:        &Mailbox{Address: "support@acme.com", Name: clerk.String("Acme Support")},
 		Subject:        "Hello",
 		HTML:           "<p>hi</p>",
+		CC:             []string{"team@acme.com"},
+		BCC:            []string{"archive@acme.com"},
+		Headers:        map[string]string{"X-Order-ID": "123"},
+		Attachments:    []Attachment{{Filename: "receipt.txt", Content: []byte("Total: $5")}},
 	})
 	require.NoError(t, err)
 	require.Equal(t, id, email.ID)

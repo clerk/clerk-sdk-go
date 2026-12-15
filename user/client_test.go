@@ -1244,7 +1244,11 @@ func TestUserClientSendEmail(t *testing.T) {
 					"reply_to": {"address": "support@help.acme.com", "name": "Acme Support"},
 					"subject": "Welcome",
 					"html": "<p>Hi</p>",
-					"text": "Hi"
+					"text": "Hi",
+					"cc": ["team@acme.com"],
+					"bcc": ["archive@acme.com"],
+					"headers": {"X-Order-ID": "123"},
+					"attachments": [{"filename": "receipt.txt", "content": "VG90YWw6ICQ1"}]
 				}`),
 				Out:    json.RawMessage(`{"id":"ema_123","object":"email","user_id":"user_123","status":"queued","delivered_by_clerk":true}`),
 				Method: http.MethodPost,
@@ -1260,6 +1264,10 @@ func TestUserClientSendEmail(t *testing.T) {
 		Subject:        "Welcome",
 		HTML:           "<p>Hi</p>",
 		Text:           "Hi",
+		CC:             []string{"team@acme.com"},
+		BCC:            []string{"archive@acme.com"},
+		Headers:        map[string]string{"X-Order-ID": "123"},
+		Attachments:    []emailpkg.Attachment{{Filename: "receipt.txt", Content: []byte("Total: $5")}},
 	})
 	require.NoError(t, err)
 	require.Equal(t, "ema_123", email.ID)
