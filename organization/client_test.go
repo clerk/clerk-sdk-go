@@ -249,6 +249,159 @@ func TestOrganizationClientList(t *testing.T) {
 	require.Equal(t, true, *list.Organizations[0].MissingMemberWithElevatedPermissions)
 }
 
+func TestOrganizationClientSearch_FullParams_SendsCursorModeQuery(t *testing.T) {
+	t.Parallel()
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &clerktest.RoundTripper{
+			T:      t,
+			Method: http.MethodGet,
+			Path:   "/v1/organizations",
+			Query: &url.Values{
+				"pagination":            []string{"cursor"},
+				"include_members_count": []string{"true"},
+				"include_missing_member_with_elevated_permissions": []string{"true"},
+				"query":             []string{"Acme"},
+				"organization_id":   []string{"+org_123", "-org_456"},
+				"user_id":           []string{"user_123", "user_456"},
+				"filter_by":         []string{"missing_member_with_elevated_permissions"},
+				"created_at_before": []string{"1730333164378"},
+				"created_at_after":  []string{"1700000000000"},
+				"name":              []string{"Acme Inc"},
+				"slug":              []string{"acme"},
+				"order_by":          []string{"+created_at"},
+				"metadata": []string{
+					`{"scope":"public","key":"plan","value":"pro","match":"equals"}`,
+					`{"scope":"private","key":"legacy","match":"exists","negate":true}`,
+				},
+				"limit":          []string{"2"},
+				"starting_after": []string{"org_prev"},
+			},
+			Out: json.RawMessage(`{
+				"data":[{"object":"organization","id":"org_123","name":"Acme Inc","members_count":3},{"object":"organization","id":"org_456","name":"Beta Labs"}],
+				"cursor":{"starting_after":"org_456","ending_before":null,"has_next_page":true}
+			}`),
+		},
+	}
+	client := NewClient(config)
+	list, err := client.Search(context.Background(), &SearchParams{
+		IncludeMembersCount:                         clerk.Bool(true),
+		IncludeMissingMemberWithElevatedPermissions: clerk.Bool(true),
+		Query:           clerk.String("Acme"),
+		OrganizationIDs: []string{"+org_123", "-org_456"},
+		UserIDs:         []string{"user_123", "user_456"},
+		FilterBy:        []string{"missing_member_with_elevated_permissions"},
+		CreatedAtBefore: clerk.Int64(1730333164378),
+		CreatedAtAfter:  clerk.Int64(1700000000000),
+		Name:            clerk.String("Acme Inc"),
+		Slug:            clerk.String("acme"),
+		OrderBy:         clerk.String("+created_at"),
+		Metadata: []SearchMetadataFilter{
+			{Scope: "public", Key: "plan", Value: clerk.String("pro"), Match: "equals"},
+			{Scope: "private", Key: "legacy", Match: "exists", Negate: clerk.Bool(true)},
+		},
+		Limit:         clerk.Int64(2),
+		StartingAfter: clerk.String("org_prev"),
+	})
+	require.NoError(t, err)
+	require.Len(t, list.Organizations, 2)
+	require.Equal(t, "org_123", list.Organizations[0].ID)
+	require.Equal(t, int64(3), *list.Organizations[0].MembersCount)
+	require.Equal(t, "org_456", list.Organizations[1].ID)
+	require.NotNil(t, list.Cursor)
+	require.Equal(t, "org_456", *list.Cursor.StartingAfter)
+	require.Nil(t, list.Cursor.EndingBefore)
+	require.True(t, list.Cursor.HasNextPage)
+}
+
+func TestOrganizationClientSearch_CursorParams_SendsPaginationCursor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		params *SearchParams
+		query  url.Values
+	}{
+		{
+			name:   "nil params still sends pagination=cursor",
+			params: nil,
+			query:  url.Values{"pagination": []string{"cursor"}},
+		},
+		{
+			name:   "empty params still sends pagination=cursor",
+			params: &SearchParams{},
+			query:  url.Values{"pagination": []string{"cursor"}},
+		},
+		{
+			name:   "starting_after is sent",
+			params: &SearchParams{StartingAfter: clerk.String("org_next")},
+			query:  url.Values{"pagination": []string{"cursor"}, "starting_after": []string{"org_next"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			config := &clerk.ClientConfig{}
+			config.HTTPClient = &http.Client{
+				Transport: &clerktest.RoundTripper{
+					T:      t,
+					Method: http.MethodGet,
+					Path:   "/v1/organizations",
+					Query:  &tt.query,
+					Out:    json.RawMessage(`{"data":[],"cursor":{"starting_after":null,"ending_before":null,"has_next_page":false}}`),
+				},
+			}
+			_, err := NewClient(config).Search(context.Background(), tt.params)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestOrganizationClientSearch_Response_DecodesCursor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		out   string
+		check func(t *testing.T, cursor *clerk.PaginationCursor)
+	}{
+		{
+			name: "has next page with starting_after cursor",
+			out:  `{"data":[],"cursor":{"starting_after":"org_next","ending_before":null,"has_next_page":true}}`,
+			check: func(t *testing.T, cursor *clerk.PaginationCursor) {
+				require.Equal(t, "org_next", *cursor.StartingAfter)
+				require.Nil(t, cursor.EndingBefore)
+				require.True(t, cursor.HasNextPage)
+			},
+		},
+		{
+			name: "null cursor strings decode to nil on last page",
+			out:  `{"data":[],"cursor":{"starting_after":null,"ending_before":null,"has_next_page":false}}`,
+			check: func(t *testing.T, cursor *clerk.PaginationCursor) {
+				require.Nil(t, cursor.StartingAfter)
+				require.Nil(t, cursor.EndingBefore)
+				require.False(t, cursor.HasNextPage)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			config := &clerk.ClientConfig{}
+			config.HTTPClient = &http.Client{
+				Transport: &clerktest.RoundTripper{
+					T:      t,
+					Method: http.MethodGet,
+					Path:   "/v1/organizations",
+					Out:    json.RawMessage(tt.out),
+				},
+			}
+			list, err := NewClient(config).Search(context.Background(), &SearchParams{})
+			require.NoError(t, err)
+			require.NotNil(t, list.Cursor)
+			tt.check(t, list.Cursor)
+		})
+	}
+}
+
 type testFile struct {
 	bytes.Reader
 }

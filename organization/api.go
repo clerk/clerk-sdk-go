@@ -44,8 +44,7 @@ func UpdateMetadata(ctx context.Context, id string, params *UpdateMetadataParams
 
 // ReplaceMetadata replaces the organization's metadata. Each metadata
 // field included in the request overwrites the stored value (rather than
-// merging with it). Fields omitted from the request are left untouched.
-// To clear a column, pass an empty object ({}) for that field.
+// merging with it).
 func ReplaceMetadata(ctx context.Context, id string, params *ReplaceMetadataParams) (*clerk.Organization, error) {
 	return getClient().ReplaceMetadata(ctx, id, params)
 }
@@ -68,6 +67,16 @@ func DeleteLogo(ctx context.Context, id string) (*clerk.Organization, error) {
 // List returns a list of organizations.
 func List(ctx context.Context, params *ListParams) (*clerk.OrganizationList, error) {
 	return getClient().List(ctx, params)
+}
+
+// Search returns one page of organizations matching the parameters, or of all
+// organizations when none are set. Pages are linked forward-only by the cursor
+// in the response: pass Cursor.StartingAfter to read the next page until
+// Cursor.HasNextPage is false. Cursors require ordering by created_at (the
+// default) and belong to the [SearchParams.OrderBy] and filters they were
+// issued for.
+func Search(ctx context.Context, params *SearchParams) (*clerk.OrganizationSearchList, error) {
+	return getClient().Search(ctx, params)
 }
 
 func getClient() *Client {

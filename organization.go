@@ -29,3 +29,9 @@ type OrganizationList struct {
 	Organizations []*Organization `json:"data"`
 	TotalCount    int64           `json:"total_count"`
 }
+
+type OrganizationSearchList struct {
+	APIResource
+	Organizations []*Organization   `json:"data"`
+	Cursor        *PaginationCursor `json:"cursor"`
+}
