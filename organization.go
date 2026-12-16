@@ -39,6 +39,12 @@ type OrganizationList struct {
 	TotalCount    int64           `json:"total_count"`
 }
 
+type OrganizationSearchList struct {
+	APIResource
+	Organizations []*Organization   `json:"data"`
+	Cursor        *PaginationCursor `json:"cursor"`
+}
+
 // ReassignmentMappings is a map of role keys to the new role key.
 // NOTE: This is a preview struct and is not available yet for all customers.
 type ReassignmentMappings map[string]string
