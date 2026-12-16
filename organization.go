@@ -41,8 +41,13 @@ type OrganizationList struct {
 
 type OrganizationSearchList struct {
 	APIResource
-	Organizations []*Organization   `json:"data"`
-	Cursor        *PaginationCursor `json:"cursor"`
+	Organizations []*Organization           `json:"data"`
+	Cursor        *OrganizationSearchCursor `json:"cursor"`
+}
+
+// OrganizationSearchCursor links a page of organizations to the next page.
+type OrganizationSearchCursor struct {
+	PaginationCursor
 }
 
 // ReassignmentMappings is a map of role keys to the new role key.
