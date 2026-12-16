@@ -42,9 +42,9 @@ type CreateParams struct {
 	// OwnershipVerified marks the organization's ownership of the domains as
 	// verified, so its admins can set up SSO on them without a DNS record.
 	OwnershipVerified *bool `json:"ownership_verified,omitempty"`
-	// MFARequired sets the policy's own MFA requirement. Leave it unset to
-	// create the policy without one, so it follows the organization's default
-	// policy, or the instance setting when the default policy has none.
+	// MFARequired sets whether members the policy applies to must set up MFA.
+	// Leave it out to create the policy without a setting of its own, so the
+	// instance's requirement applies.
 	//
 	// Experimental: This feature is not publicly available and requires the
 	// instance to be opted into this feature.
@@ -91,11 +91,11 @@ type UpdateParams struct {
 	EnrollmentMode *string               `json:"enrollment_mode,omitempty"`
 	Authentication *AuthenticationParams `json:"authentication,omitempty"`
 	Status         *string               `json:"status,omitempty"`
-	// MFARequired sets the policy's own MFA requirement. False is a setting
-	// too: it overrides a stricter default policy or instance setting. Leave
-	// it unset to keep the current one, or use optional.BoolFromPtr with nil
-	// to remove it, so the policy follows the organization's default policy,
-	// or the instance setting when the default policy has none.
+	// MFARequired sets whether members the policy applies to must set up MFA.
+	// False is a setting too: it overrides a stricter default policy or
+	// instance setting. Leave it out to keep the policy's setting, or use
+	// optional.BoolFromPtr(nil) to remove it, so the instance's requirement
+	// applies.
 	//
 	// Experimental: This feature is not publicly available and requires the
 	// instance to be opted into this feature.

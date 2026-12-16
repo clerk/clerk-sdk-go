@@ -45,10 +45,12 @@ type OrganizationAccessPolicy struct {
 	// Status is draft or active on sso policies, and nil on the others.
 	Status         *string                                 `json:"status"`
 	Authentication *OrganizationAccessPolicyAuthentication `json:"authentication"`
-	// MFARequired is the policy's own MFA requirement. It is null when the
-	// policy has none and follows the organization's default policy, or the
-	// instance setting when the default policy has none either. It is absent
-	// while organization MFA is off for the instance.
+	// MFARequired is whether members the policy applies to must set up MFA. It
+	// is null when the policy has no setting of its own, so the instance's
+	// requirement applies. The default policy applies only to members that no
+	// other policy applies to, and a member several policies apply to must set
+	// it up when any of them requires it. It is absent while organization MFA
+	// is off for the instance.
 	//
 	// Experimental: This feature is not publicly available and requires the
 	// instance to be opted into this feature.
