@@ -1,5 +1,7 @@
 package clerk
 
+import "github.com/clerk/clerk-sdk-go/v3/optional"
+
 // OrganizationAccessPolicyDomain is one domain a policy lists. Each proof's
 // VerifiedAt is in Unix milliseconds. Its VerificationStrategy is backend_api
 // when the proof was set through the Backend API without a challenge. Both
@@ -43,8 +45,11 @@ type OrganizationAccessPolicy struct {
 	// Status is draft or active on sso policies, and nil on the others.
 	Status         *string                                 `json:"status"`
 	Authentication *OrganizationAccessPolicyAuthentication `json:"authentication"`
-	CreatedAt      int64                                   `json:"created_at"`
-	UpdatedAt      int64                                   `json:"updated_at"`
+	// MFARequired is the policy's MFA requirement, null when it has none. It
+	// is absent while organization MFA is off for the instance.
+	MFARequired optional.Bool `json:"mfa_required,omitzero"`
+	CreatedAt   int64         `json:"created_at"`
+	UpdatedAt   int64         `json:"updated_at"`
 }
 
 type OrganizationAccessPolicyList struct {

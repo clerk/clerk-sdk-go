@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/clerk/clerk-sdk-go/v3"
+	"github.com/clerk/clerk-sdk-go/v3/optional"
 )
 
 //go:generate go run ../cmd/gen/main.go
@@ -41,6 +42,9 @@ type CreateParams struct {
 	// OwnershipVerified marks the organization's ownership of the domains as
 	// verified, so its admins can set up SSO on them without a DNS record.
 	OwnershipVerified *bool `json:"ownership_verified,omitempty"`
+	// MFARequired sets the policy's MFA requirement. Leave it unset to leave
+	// the requirement unset.
+	MFARequired optional.Bool `json:"mfa_required,omitzero"`
 }
 
 // Create adds a new access policy to the organization.
@@ -83,6 +87,10 @@ type UpdateParams struct {
 	EnrollmentMode *string               `json:"enrollment_mode,omitempty"`
 	Authentication *AuthenticationParams `json:"authentication,omitempty"`
 	Status         *string               `json:"status,omitempty"`
+	// MFARequired sets the policy's MFA requirement. Leave it unset to keep
+	// the current one, or use optional.BoolFromPtr with nil to remove it, so
+	// the policy follows the organization's default policy.
+	MFARequired optional.Bool `json:"mfa_required,omitzero"`
 }
 
 // Update updates an organization access policy.
