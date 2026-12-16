@@ -361,12 +361,12 @@ func TestOrganizationClientSearch_Response_DecodesCursor(t *testing.T) {
 	tests := []struct {
 		name  string
 		out   string
-		check func(t *testing.T, cursor *clerk.PaginationCursor)
+		check func(t *testing.T, cursor *clerk.OrganizationSearchCursor)
 	}{
 		{
 			name: "has next page with starting_after cursor",
 			out:  `{"data":[],"cursor":{"starting_after":"org_next","ending_before":null,"has_next_page":true}}`,
-			check: func(t *testing.T, cursor *clerk.PaginationCursor) {
+			check: func(t *testing.T, cursor *clerk.OrganizationSearchCursor) {
 				require.Equal(t, "org_next", *cursor.StartingAfter)
 				require.Nil(t, cursor.EndingBefore)
 				require.True(t, cursor.HasNextPage)
@@ -375,7 +375,7 @@ func TestOrganizationClientSearch_Response_DecodesCursor(t *testing.T) {
 		{
 			name: "null cursor strings decode to nil on last page",
 			out:  `{"data":[],"cursor":{"starting_after":null,"ending_before":null,"has_next_page":false}}`,
-			check: func(t *testing.T, cursor *clerk.PaginationCursor) {
+			check: func(t *testing.T, cursor *clerk.OrganizationSearchCursor) {
 				require.Nil(t, cursor.StartingAfter)
 				require.Nil(t, cursor.EndingBefore)
 				require.False(t, cursor.HasNextPage)
