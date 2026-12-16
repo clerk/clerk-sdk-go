@@ -47,6 +47,9 @@ type OrganizationAccessPolicy struct {
 	Authentication *OrganizationAccessPolicyAuthentication `json:"authentication"`
 	// MFARequired is the policy's MFA requirement, null when it has none. It
 	// is absent while organization MFA is off for the instance.
+	//
+	// Experimental: This feature is not publicly available and requires the
+	// instance to be opted into this feature.
 	MFARequired optional.Bool `json:"mfa_required,omitzero"`
 	CreatedAt   int64         `json:"created_at"`
 	UpdatedAt   int64         `json:"updated_at"`

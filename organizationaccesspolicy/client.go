@@ -44,6 +44,9 @@ type CreateParams struct {
 	OwnershipVerified *bool `json:"ownership_verified,omitempty"`
 	// MFARequired sets the policy's MFA requirement. Leave it unset to leave
 	// the requirement unset.
+	//
+	// Experimental: This feature is not publicly available and requires the
+	// instance to be opted into this feature.
 	MFARequired optional.Bool `json:"mfa_required,omitzero"`
 }
 
@@ -90,6 +93,9 @@ type UpdateParams struct {
 	// MFARequired sets the policy's MFA requirement. Leave it unset to keep
 	// the current one, or use optional.BoolFromPtr with nil to remove it, so
 	// the policy follows the organization's default policy.
+	//
+	// Experimental: This feature is not publicly available and requires the
+	// instance to be opted into this feature.
 	MFARequired optional.Bool `json:"mfa_required,omitzero"`
 }
 

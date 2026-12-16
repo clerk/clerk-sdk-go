@@ -2,7 +2,7 @@
 
 ## Next release
 
-- Add `MFARequired` to `clerk.OrganizationAccessPolicy` and to `organizationaccesspolicy.CreateParams` and `UpdateParams`. It sets whether members the policy applies to must set up MFA; removing it with `optional.BoolFromPtr(nil)` makes the policy follow the organization's default policy. It's a new `optional.Bool`, modeled on `optional.Int64`, because a `*bool` with `omitempty` cannot send null.
+- Add experimental `MFARequired` to `clerk.OrganizationAccessPolicy` and to `organizationaccesspolicy.CreateParams` and `UpdateParams`. It sets whether members the policy applies to must set up MFA; removing it with `optional.BoolFromPtr(nil)` makes the policy follow the organization's default policy. It's a new `optional.Bool`, modeled on `optional.Int64`, because a `*bool` with `omitempty` cannot send null.
 - Add `AffiliationVerifiedAt`, `AffiliationVerificationStrategy`, `OwnershipVerifiedAt` and `OwnershipVerificationStrategy` to `clerk.OrganizationAccessPolicyDomain`. They report when and how each of the domain's proofs was verified, and are nil until it is. A strategy of `backend_api` means the proof was set through the Backend API without a challenge.
 - Add experimental `user.SendEmail`, which sends a transactional email to a user's primary email address. `user.SendEmailParams` has the fields of `email.SendParams` except `To`, and it sends the same request as `email.Send` with `To` set to the user's ID.
 - Add `CC`, `BCC`, `Headers` and `Attachments` to the experimental `email.SendParams` and `user.SendEmailParams`, and add `email.Attachment`.
