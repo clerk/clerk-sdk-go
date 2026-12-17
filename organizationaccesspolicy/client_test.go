@@ -10,6 +10,7 @@ import (
 
 	"github.com/clerk/clerk-sdk-go/v3"
 	"github.com/clerk/clerk-sdk-go/v3/clerktest"
+	"github.com/clerk/clerk-sdk-go/v3/optional"
 	"github.com/stretchr/testify/require"
 )
 
@@ -138,6 +139,16 @@ func TestOrganizationAccessPolicyClientUpdate(t *testing.T) {
 			name:   "sends the status",
 			params: UpdateParams{Status: clerk.String("active")},
 			in:     `{"status":"active"}`,
+		},
+		{
+			name:   "sends the MFA requirement",
+			params: UpdateParams{MFARequired: optional.BoolFromPtr(clerk.Bool(false))},
+			in:     `{"mfa_required":false}`,
+		},
+		{
+			name:   "sends null to remove the MFA requirement",
+			params: UpdateParams{MFARequired: optional.BoolFromPtr(nil)},
+			in:     `{"mfa_required":null}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -324,4 +335,46 @@ func TestOrganizationAccessPolicyClientCreate_OwnershipVerified(t *testing.T) {
 	require.Equal(t, "backend_api", *domain.OwnershipVerificationStrategy)
 	require.Nil(t, domain.AffiliationVerifiedAt)
 	require.Nil(t, domain.AffiliationVerificationStrategy)
+}
+
+func TestOrganizationAccessPolicyClientGet_MFARequired(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		out  string
+		want optional.Bool
+	}{
+		{name: "set", out: `{"id":"oenp_123","mfa_required":true}`, want: optional.BoolFromPtr(clerk.Bool(true))},
+		{name: "null", out: `{"id":"oenp_123","mfa_required":null}`, want: optional.BoolFromPtr(nil)},
+		{name: "absent", out: `{"id":"oenp_123"}`, want: optional.Bool{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			config := &clerk.ClientConfig{}
+			config.HTTPClient = &http.Client{
+				Transport: &clerktest.RoundTripper{
+					T:      t,
+					Out:    json.RawMessage(tc.out),
+					Method: http.MethodGet,
+					Path:   "/v1/organizations/org_123/access_policies/oenp_123",
+				},
+			}
+			client := NewClient(config)
+			policy, err := client.Get(context.Background(), &GetParams{OrganizationID: "org_123", PolicyID: "oenp_123"})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, policy.MFARequired)
+
+			out, err := json.Marshal(policy)
+			require.NoError(t, err)
+			var fields map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(out, &fields))
+			value, ok := fields["mfa_required"]
+			require.Equal(t, tc.want.IsSet, ok)
+			if ok {
+				var original map[string]json.RawMessage
+				require.NoError(t, json.Unmarshal([]byte(tc.out), &original))
+				require.JSONEq(t, string(original["mfa_required"]), string(value))
+			}
+		})
+	}
 }

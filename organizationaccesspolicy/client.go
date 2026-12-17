@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/clerk/clerk-sdk-go/v3"
+	"github.com/clerk/clerk-sdk-go/v3/optional"
 )
 
 //go:generate go run ../cmd/gen/main.go
@@ -41,6 +42,15 @@ type CreateParams struct {
 	// OwnershipVerified marks the organization's ownership of the domains as
 	// verified, so its admins can set up SSO on them without a DNS record.
 	OwnershipVerified *bool `json:"ownership_verified,omitempty"`
+	// MFARequired sets whether members the policy applies to must set up MFA.
+	// Omit it to leave the policy without a setting of its own. Once the policy
+	// is live, the members it applies to no longer follow the default policy's
+	// setting, and follow the instance's requirement unless another policy that
+	// applies to them has one.
+	//
+	// Experimental: This feature is not publicly available and requires the
+	// instance to be opted into this feature.
+	MFARequired optional.Bool `json:"mfa_required,omitzero"`
 }
 
 // Create adds a new access policy to the organization.
@@ -83,6 +93,16 @@ type UpdateParams struct {
 	EnrollmentMode *string               `json:"enrollment_mode,omitempty"`
 	Authentication *AuthenticationParams `json:"authentication,omitempty"`
 	Status         *string               `json:"status,omitempty"`
+	// MFARequired sets whether members the policy applies to must set up MFA.
+	// False is a setting too: it overrides a stricter default policy or
+	// instance setting. Leave it out to keep the policy's setting. Null
+	// (optional.BoolFromPtr(nil)) removes the policy's own setting. Members
+	// follow the instance's requirement unless another policy that applies to
+	// them has a setting.
+	//
+	// Experimental: This feature is not publicly available and requires the
+	// instance to be opted into this feature.
+	MFARequired optional.Bool `json:"mfa_required,omitzero"`
 }
 
 // Update updates an organization access policy.
