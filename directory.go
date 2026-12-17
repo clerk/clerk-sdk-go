@@ -7,6 +7,7 @@ type Directory struct {
 	ID                     string  `json:"id"`
 	Name                   string  `json:"name"`
 	EnterpriseConnectionID *string `json:"enterprise_connection_id"`
+	OrganizationID         *string `json:"organization_id"`
 	EndpointURL            string  `json:"endpoint_url"`
 	Provider               string  `json:"provider"`
 	Enabled                bool    `json:"enabled"`
