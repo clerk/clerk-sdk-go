@@ -30,6 +30,7 @@ type OrganizationList struct {
 	TotalCount    int64           `json:"total_count"`
 }
 
+// OrganizationSearchList holds a page of organization search results and its cursor.
 type OrganizationSearchList struct {
 	APIResource
 	Organizations []*Organization           `json:"data"`

@@ -182,7 +182,8 @@ type ReplaceMetadataParams struct {
 
 // ReplaceMetadata replaces the organization's metadata. Each metadata
 // field included in the request overwrites the stored value (rather than
-// merging with it).
+// merging with it). Fields omitted from the request are left untouched.
+// To clear a column, pass an empty object ({}) for that field.
 func (c *Client) ReplaceMetadata(ctx context.Context, id string, params *ReplaceMetadataParams) (*clerk.Organization, error) {
 	path, err := clerk.JoinPath(path, id, "/metadata")
 	if err != nil {
@@ -320,6 +321,7 @@ func (c *Client) List(ctx context.Context, params *ListParams) (*clerk.Organizat
 	return list, err
 }
 
+// SearchParams contains the filters, sort order, and cursor for [Search].
 type SearchParams struct {
 	clerk.APIParams
 	IncludeMembersCount                         *bool   `json:"include_members_count,omitempty"`
@@ -330,12 +332,20 @@ type SearchParams struct {
 	OrganizationIDs []string `json:"organization_id,omitempty"`
 	// UserIDs filters organizations that include any of the specified users as
 	// members. Prepend "+" or "-" to an ID to include or exclude it.
-	UserIDs         []string `json:"user_id,omitempty"`
-	FilterBy        []string `json:"filter_by,omitempty"`
-	CreatedAtBefore *int64   `json:"created_at_before,omitempty"`
-	CreatedAtAfter  *int64   `json:"created_at_after,omitempty"`
-	Name            *string  `json:"name,omitempty"`
-	Slug            *string  `json:"slug,omitempty"`
+	UserIDs []string `json:"user_id,omitempty"`
+	// FilterBy accepts "missing_member_with_elevated_permissions" or
+	// "without_sso_connections". These values are mutually exclusive.
+	// "missing_member_with_elevated_permissions" requires
+	// IncludeMissingMemberWithElevatedPermissions to be true.
+	FilterBy []string `json:"filter_by,omitempty"`
+	// CreatedAtBefore matches organizations created before the given
+	// Unix timestamp in milliseconds.
+	CreatedAtBefore *int64 `json:"created_at_before,omitempty"`
+	// CreatedAtAfter matches organizations created after the given
+	// Unix timestamp in milliseconds.
+	CreatedAtAfter *int64  `json:"created_at_after,omitempty"`
+	Name           *string `json:"name,omitempty"`
+	Slug           *string `json:"slug,omitempty"`
 	// OrderBy supports "created_at", "+created_at", and "-created_at" (the
 	// default). Other orderings are rejected in cursor mode.
 	OrderBy *string `json:"order_by,omitempty"`
@@ -419,12 +429,16 @@ func (params *SearchParams) ToQuery() url.Values {
 	return q
 }
 
-// Search returns one page of organizations matching the parameters, or of all
-// organizations when none are set. Pages are linked forward-only by the cursor
-// in the response: pass Cursor.StartingAfter to read the next page until
-// Cursor.HasNextPage is false. Cursors require ordering by created_at (the
-// default) and belong to the [SearchParams.OrderBy] and filters they were
-// issued for.
+// Search returns a page of organizations matching the provided filters.
+// If params is nil, Search returns the first page of all organizations.
+// By default, organizations are sorted by creation time, newest first.
+//
+// Search supports forward pagination only. While Cursor.HasNextPage is true,
+// set [SearchParams.StartingAfter] to Cursor.StartingAfter from the response
+// and call Search again with all other parameters unchanged.
+//
+// Results are eventually consistent. Recent changes to organizations may
+// take time to appear in search results.
 func (c *Client) Search(ctx context.Context, params *SearchParams) (*clerk.OrganizationSearchList, error) {
 	if params == nil {
 		// A nil params skips the query, and pagination=cursor must still be sent.
