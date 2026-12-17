@@ -30,6 +30,10 @@ type OrganizationAccessPolicyAuthentication struct {
 	Directories        []*OrganizationAccessPolicyDirectory  `json:"directories"`
 	Provisioning       string                                `json:"provisioning"`
 	ConnectionRequired bool                                  `json:"connection_required"`
+	// Fallback is what happens to a user who signs in through the policy's
+	// connections but is in none of its directories: blocked, request_access
+	// or join_automatically. It is nil on a policy without a directory.
+	Fallback *string `json:"fallback"`
 }
 
 type OrganizationAccessPolicy struct {

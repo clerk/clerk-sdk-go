@@ -2,6 +2,7 @@
 
 ## Next release
 
+- Add `Fallback` to `clerk.OrganizationAccessPolicyAuthentication` and `organizationaccesspolicy.AuthenticationParams`. On an sso policy with a directory, it is what happens to a user who signs in through the policy's connections but is in none of its directories: `blocked`, `request_access` or `join_automatically`.
 - Add `AffiliationVerifiedAt`, `AffiliationVerificationStrategy`, `OwnershipVerifiedAt` and `OwnershipVerificationStrategy` to `clerk.OrganizationAccessPolicyDomain`. They report when and how each of the domain's proofs was verified, and are nil until it is. A strategy of `backend_api` means the proof was set through the Backend API without a challenge.
 - Add experimental `user.SendEmail`, which sends a transactional email to a user's primary email address. `user.SendEmailParams` has the fields of `email.SendParams` except `To`, and it sends the same request as `email.Send` with `To` set to the user's ID.
 - Add `CC`, `BCC`, `Headers` and `Attachments` to the experimental `email.SendParams` and `user.SendEmailParams`, and add `email.Attachment`.
