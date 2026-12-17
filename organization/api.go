@@ -32,7 +32,8 @@ func UpdateMetadata(ctx context.Context, id string, params *UpdateMetadataParams
 
 // ReplaceMetadata replaces the organization's metadata. Each metadata
 // field included in the request overwrites the stored value (rather than
-// merging with it).
+// merging with it). Fields omitted from the request are left untouched.
+// To clear a column, pass an empty object ({}) for that field.
 func ReplaceMetadata(ctx context.Context, id string, params *ReplaceMetadataParams) (*clerk.Organization, error) {
 	return getClient().ReplaceMetadata(ctx, id, params)
 }
@@ -57,12 +58,16 @@ func List(ctx context.Context, params *ListParams) (*clerk.OrganizationList, err
 	return getClient().List(ctx, params)
 }
 
-// Search returns one page of organizations matching the parameters, or of all
-// organizations when none are set. Pages are linked forward-only by the cursor
-// in the response: pass Cursor.StartingAfter to read the next page until
-// Cursor.HasNextPage is false. Cursors require ordering by created_at (the
-// default) and belong to the [SearchParams.OrderBy] and filters they were
-// issued for.
+// Search returns a page of organizations matching the provided filters.
+// If params is nil, Search returns the first page of all organizations.
+// By default, organizations are sorted by creation time, newest first.
+//
+// Search supports forward pagination only. While Cursor.HasNextPage is true,
+// set [SearchParams.StartingAfter] to Cursor.StartingAfter from the response
+// and call Search again with all other parameters unchanged.
+//
+// Results are eventually consistent. Recent changes to organizations may
+// take time to appear in search results.
 func Search(ctx context.Context, params *SearchParams) (*clerk.OrganizationSearchList, error) {
 	return getClient().Search(ctx, params)
 }
