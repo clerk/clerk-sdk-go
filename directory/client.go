@@ -29,6 +29,7 @@ func NewClient(config *clerk.ClientConfig) *Client {
 
 type CreateParams struct {
 	clerk.APIParams
+	SSOConnectionID        *string `json:"sso_connection_id,omitempty"`
 	EnterpriseConnectionID *string `json:"enterprise_connection_id,omitempty"`
 	OrganizationID         *string `json:"organization_id,omitempty"`
 	Name                   *string `json:"name,omitempty"`
