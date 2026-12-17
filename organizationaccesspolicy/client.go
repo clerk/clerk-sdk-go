@@ -29,6 +29,11 @@ type AuthenticationParams struct {
 	Directories        *[]string `json:"directories,omitempty"`
 	Provisioning       *string   `json:"provisioning,omitempty"`
 	ConnectionRequired *bool     `json:"connection_required,omitempty"`
+	// Fallback is what happens to a user who signs in through the policy's
+	// connections but is in none of its directories: blocked, request_access
+	// or join_automatically. It is only taken with a directory, and defaults
+	// to request_access.
+	Fallback *string `json:"fallback,omitempty"`
 }
 
 type CreateParams struct {

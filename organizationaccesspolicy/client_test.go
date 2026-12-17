@@ -135,6 +135,11 @@ func TestOrganizationAccessPolicyClientUpdate(t *testing.T) {
 			in:     `{"authentication":{"connection_required":false}}`,
 		},
 		{
+			name:   "sends the fallback",
+			params: UpdateParams{Authentication: &AuthenticationParams{Fallback: clerk.String("join_automatically")}},
+			in:     `{"authentication":{"fallback":"join_automatically"}}`,
+		},
+		{
 			name:   "sends the status",
 			params: UpdateParams{Status: clerk.String("active")},
 			in:     `{"status":"active"}`,
