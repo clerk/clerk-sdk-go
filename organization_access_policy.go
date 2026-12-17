@@ -46,11 +46,11 @@ type OrganizationAccessPolicy struct {
 	Status         *string                                 `json:"status"`
 	Authentication *OrganizationAccessPolicyAuthentication `json:"authentication"`
 	// MFARequired is whether members the policy applies to must set up MFA. It
-	// is null when the policy has no setting of its own, so the instance's
-	// requirement applies. The default policy applies only to members that no
-	// other policy applies to, and a member several policies apply to must set
-	// it up when any of them requires it. It is absent while organization MFA
-	// is off for the instance.
+	// is null when the policy has no setting of its own. The default policy
+	// applies only to members no other live policy applies to. A member must set
+	// up MFA when any policy that applies to them requires it, and follows the
+	// instance's requirement when none of those policies has a setting. It is
+	// absent while organization MFA is off for the instance.
 	//
 	// Experimental: This feature is not publicly available and requires the
 	// instance to be opted into this feature.
