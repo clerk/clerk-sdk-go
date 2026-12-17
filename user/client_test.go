@@ -438,6 +438,27 @@ func TestUserClientGet(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, id, user.ID)
 	require.Equal(t, username, *user.Username)
+	require.Nil(t, user.FederatedOnly)
+}
+
+func TestUserClientGet_FederatedOnly(t *testing.T) {
+	t.Parallel()
+	id := "user_fed_123"
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &clerktest.RoundTripper{
+			T:      t,
+			Out:    json.RawMessage(fmt.Sprintf(`{"id":"%s","federated_only":true}`, id)),
+			Method: http.MethodGet,
+			Path:   "/v1/users/" + id,
+		},
+	}
+	client := NewClient(config)
+	user, err := client.Get(context.Background(), id)
+	require.NoError(t, err)
+	require.Equal(t, id, user.ID)
+	require.NotNil(t, user.FederatedOnly)
+	require.True(t, *user.FederatedOnly)
 }
 
 func TestUserClientDelete(t *testing.T) {

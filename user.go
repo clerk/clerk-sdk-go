@@ -49,6 +49,9 @@ type User struct {
 	LegalAcceptedAt               *int64                    `json:"legal_accepted_at"`
 	Locale                        *string                   `json:"locale"`
 	RequiresPasswordReset         *bool                     `json:"requires_password_reset,omitempty"`
+
+	// FederatedOnly is true when a federated sign-in created the user, and nil otherwise.
+	FederatedOnly *bool `json:"federated_only,omitempty"`
 }
 
 type ExternalAccount struct {
