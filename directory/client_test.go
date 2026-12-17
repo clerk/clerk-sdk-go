@@ -13,6 +13,30 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCreate_SSOConnection(t *testing.T) {
+	t.Parallel()
+
+	ssoConnectionID := "entc_123"
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &clerktest.RoundTripper{
+			T:      t,
+			In:     json.RawMessage(`{"sso_connection_id":"entc_123","provider":"okta"}`),
+			Out:    json.RawMessage(`{"object":"directory","id":"scim_test123","sso_connection_id":"entc_123","enterprise_connection_id":"entc_123"}`),
+			Method: http.MethodPost,
+			Path:   "/v1/directories",
+		},
+	}
+
+	directory, err := NewClient(config).Create(context.Background(), &CreateParams{
+		SSOConnectionID: clerk.String(ssoConnectionID),
+		Provider:        clerk.String("okta"),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, ssoConnectionID, *directory.SSOConnectionID)
+	assert.Equal(t, ssoConnectionID, *directory.EnterpriseConnectionID)
+}
+
 func TestCreate(t *testing.T) {
 	t.Parallel()
 
