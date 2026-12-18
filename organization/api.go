@@ -70,6 +70,20 @@ func List(ctx context.Context, params *ListParams) (*clerk.OrganizationList, err
 	return getClient().List(ctx, params)
 }
 
+// Search returns a page of organizations matching the provided filters.
+// If params is nil, Search returns the first page of all organizations.
+// By default, organizations are sorted by creation time, newest first.
+//
+// Search supports forward pagination only. While Cursor.HasNextPage is true,
+// set [SearchParams.StartingAfter] to Cursor.StartingAfter from the response
+// and call Search again with all other parameters unchanged.
+//
+// Results are eventually consistent. Recent changes to organizations may
+// take time to appear in search results.
+func Search(ctx context.Context, params *SearchParams) (*clerk.OrganizationSearchList, error) {
+	return getClient().Search(ctx, params)
+}
+
 func getClient() *Client {
 	return &Client{
 		Backend: clerk.GetBackend(),

@@ -29,3 +29,15 @@ type OrganizationList struct {
 	Organizations []*Organization `json:"data"`
 	TotalCount    int64           `json:"total_count"`
 }
+
+// OrganizationSearchList holds a page of organization search results and its cursor.
+type OrganizationSearchList struct {
+	APIResource
+	Organizations []*Organization           `json:"data"`
+	Cursor        *OrganizationSearchCursor `json:"cursor"`
+}
+
+// OrganizationSearchCursor links a page of organizations to the next page.
+type OrganizationSearchCursor struct {
+	PaginationCursor
+}
