@@ -991,22 +991,22 @@ func TestVerify_ES256_JWKSWithRSAAndECKeys(t *testing.T) {
 		{
 			name:    "ES256 token naming the RSA key is rejected",
 			token:   clerktest.SignJWT(t, ecKey, claims, rsaKID),
-			wantErr: "invalid signing algorithm",
+			wantErr: "invalid signing algorithm ES256, expected RS256",
 		},
 		{
 			name:    "RS256 token naming the EC key is rejected",
 			token:   clerktest.SignJWT(t, rsaKey, claims, ecKID),
-			wantErr: "invalid signing algorithm",
+			wantErr: "invalid signing algorithm RS256, expected ES256",
 		},
 		{
 			name:    "HS256 token naming the RSA key is rejected",
 			token:   hs256Token(rsaKID),
-			wantErr: "invalid signing algorithm",
+			wantErr: "invalid signing algorithm HS256, expected RS256",
 		},
 		{
 			name:    "HS256 token naming the EC key is rejected",
 			token:   hs256Token(ecKID),
-			wantErr: "invalid signing algorithm",
+			wantErr: "invalid signing algorithm HS256, expected ES256",
 		},
 		{
 			name:    "unknown kid is rejected without listing the known kids",
@@ -1160,7 +1160,7 @@ func TestVerify_ES256_PEMKey(t *testing.T) {
 		Token: clerktest.SignJWT(t, rsaKey, claims, "ins_abc"),
 		JWK:   jwk,
 	})
-	require.ErrorContains(t, err, "invalid signing algorithm")
+	require.EqualError(t, err, "invalid signing algorithm RS256, expected ES256")
 }
 
 // A JWKS key's alg can't make a key verify what its curve can't: a P-384
