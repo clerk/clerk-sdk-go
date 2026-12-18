@@ -29,6 +29,11 @@ var signatureAlgorithms = []jose.SignatureAlgorithm{
 	jose.PS256, jose.PS384, jose.PS512,
 }
 
+// SessionTokenCategory is the cat header Clerk sets on session tokens.
+const SessionTokenCategory = "cl_B7d4PD111AAA"
+
+const jwtTemplateCategory = "cl_B7d4PD222AAA"
+
 // AuthorizedPartyHandler is a type that can be used to perform checks
 // on the 'azp' claim.
 type AuthorizedPartyHandler func(string) bool
@@ -96,7 +101,11 @@ type version2OrganizationClaims struct {
 }
 
 // Verify verifies a Clerk session JWT and returns the parsed
-// clerk.SessionClaims.
+// clerk.SessionClaims. Tokens whose cat header marks another kind of
+// Clerk token, such as M2M tokens and OIDC ID tokens, are rejected.
+// Verify also accepts JWT template and OAuth access tokens, and doesn't
+// check an OAuth access token's audience. To accept only session tokens,
+// check Category from Decode against SessionTokenCategory.
 func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, error) {
 	parsedToken, err := jwt.ParseSigned(params.Token, signatureAlgorithms)
 	if err != nil {
@@ -106,6 +115,9 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 		return nil, fmt.Errorf("missing JWT headers")
 	}
 	header := parsedToken.Headers[0]
+	if cat, ok := header.ExtraHeaders["cat"]; ok && cat != SessionTokenCategory && cat != jwtTemplateCategory {
+		return nil, fmt.Errorf("invalid token category %v", cat)
+	}
 	jwk := params.JWK
 	if jwk == nil {
 		jwk, err = GetJSONWebKey(ctx, &GetJSONWebKeyParams{
@@ -287,6 +299,11 @@ func extractOrganizationPermissions(claims *version2Claims) []string {
 	return organizationPermissions
 }
 
+func tokenCategory(header jose.Header) string {
+	cat, _ := header.ExtraHeaders["cat"].(string)
+	return cat
+}
+
 func isValidIssuer(iss string, proxyURL *string) bool {
 	if proxyURL != nil {
 		return iss == *proxyURL
@@ -327,6 +344,8 @@ func Decode(_ context.Context, params *DecodeParams) (*clerk.UnverifiedToken, er
 	}
 	if len(parsedToken.Headers) > 0 {
 		claims.KeyID = parsedToken.Headers[0].KeyID
+		claims.Category = tokenCategory(parsedToken.Headers[0])
+		claims.Type, _ = parsedToken.Headers[0].ExtraHeaders[jose.HeaderType].(string)
 	}
 	return claims, nil
 }

@@ -1201,3 +1201,61 @@ func TestVerify_JWKSKeyOnWrongCurveIsRejected(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "json web key cannot verify signing algorithm ES256")
 }
+
+func TestVerify_TokenCategory(t *testing.T) {
+	t.Parallel()
+	key := rsaTestKey()
+	for _, tc := range []struct {
+		name    string
+		cat     any
+		typ     jose.ContentType
+		wantErr bool
+	}{
+		{name: "session token", cat: SessionTokenCategory},
+		{name: "JWT template", cat: "cl_B7d4PD222AAA"},
+		{name: "no category"},
+		{name: "OAuth access token", typ: "at+jwt"},
+		{name: "M2M token", cat: "cl_B7d4PD333AAA", wantErr: true},
+		{name: "OIDC ID token", cat: "cl_B7d4PD444AAA", wantErr: true},
+		{name: "unknown category", cat: "cl_unknown", wantErr: true},
+		{name: "empty category", cat: "", wantErr: true},
+		{name: "number category", cat: 111, wantErr: true},
+		{name: "array category", cat: []string{SessionTokenCategory}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts := &jose.SignerOptions{}
+			if tc.cat != nil {
+				opts.WithHeader("cat", tc.cat)
+			}
+			if tc.typ != "" {
+				opts.WithType(tc.typ)
+			}
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, opts)
+			require.NoError(t, err)
+			token, err := josejwt.Signed(signer).Claims(map[string]any{
+				"iss": "https://clerk.example.com",
+				"sub": "user_123",
+				"exp": time.Now().Add(time.Hour).Unix(),
+			}).Serialize()
+			require.NoError(t, err)
+
+			decoded, err := Decode(context.Background(), &DecodeParams{Token: token})
+			require.NoError(t, err)
+			wantCat, _ := tc.cat.(string)
+			require.Equal(t, wantCat, decoded.Category)
+			require.Equal(t, string(tc.typ), decoded.Type)
+
+			claims, err := Verify(context.Background(), &VerifyParams{
+				Token: token,
+				JWK:   &clerk.JSONWebKey{Key: key.Public(), Algorithm: string(jose.RS256)},
+			})
+			if tc.wantErr {
+				require.ErrorContains(t, err, "invalid token category")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "user_123", claims.Subject)
+		})
+	}
+}

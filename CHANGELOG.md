@@ -8,6 +8,8 @@
 - Add experimental `user.SendEmail`, which sends a transactional email to a user's primary email address. `user.SendEmailParams` has the fields of `email.SendParams` except `To`.
 - Add `CC`, `BCC`, `Headers` and `Attachments` to the experimental `email.SendParams` and `user.SendEmailParams`, and add `email.Attachment`.
 - Add `clerk.APIRequest.SetIdempotencyKey`, which sets a request's `Idempotency-Key` header.
+- Security: `jwt.Verify` and the `http` middleware now reject tokens whose `cat` header marks them as a different kind of Clerk token, such as M2M tokens and OIDC ID tokens. The `http` middleware also rejects OAuth access tokens (`typ: at+jwt`). Session tokens, JWT template tokens and tokens without a `cat` header are accepted as before. If you verified M2M tokens this way, use `m2m_token.Verify`. If you verified OAuth access tokens with the middleware, call `jwt.Verify` and check the `aud` claim.
+- Add `jwt.SessionTokenCategory`, and `clerk.UnverifiedToken.Category` and `clerk.UnverifiedToken.Type`, which `jwt.Decode` fills from the `cat` and `typ` headers.
 
 ## 2.11.1
 

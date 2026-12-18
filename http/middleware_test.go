@@ -24,6 +24,7 @@ import (
 	"github.com/clerk/clerk-sdk-go/v2/clerktest"
 	"github.com/clerk/clerk-sdk-go/v2/jwks"
 	"github.com/go-jose/go-jose/v4"
+	josejwt "github.com/go-jose/go-jose/v4/jwt"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1137,4 +1138,46 @@ func TestWithHeaderAuthorization_DuplicateKIDKeepsFirstKey(t *testing.T) {
 	status, _ = authorize(t, opts, token)
 	require.Equal(t, http.StatusOK, status)
 	require.Equal(t, 1, api.totalRequests())
+}
+
+func TestWithHeaderAuthorization_TokenCategory(t *testing.T) {
+	const kid = "ins_abc"
+	key := rsaTestKey()
+	api := &jwksServer{}
+	api.serve(clerktest.ConvertToJWKS(t, key.Public(), kid))
+	opts := []AuthorizationOption{JWKSClient(api.start(t))}
+
+	sign := func(cat any, typ jose.ContentType) string {
+		signerOpts := (&jose.SignerOptions{}).WithHeader("kid", kid)
+		if cat != nil {
+			signerOpts.WithHeader("cat", cat)
+		}
+		if typ != "" {
+			signerOpts.WithType(typ)
+		}
+		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, signerOpts)
+		require.NoError(t, err)
+		token, err := josejwt.Signed(signer).Claims(sessionClaims("user_123")).Serialize()
+		require.NoError(t, err)
+		return token
+	}
+
+	for _, typ := range []jose.ContentType{"at+jwt", "application/at+jwt"} {
+		status, sub := authorize(t, opts, sign(nil, typ))
+		require.Equal(t, http.StatusUnauthorized, status, typ)
+		require.Empty(t, sub, typ)
+	}
+	require.Equal(t, 0, api.totalRequests())
+
+	for _, cat := range []any{"", "cl_B7d4PD333AAA", "cl_B7d4PD444AAA", 111, []string{"cl_B7d4PD111AAA"}} {
+		status, sub := authorize(t, opts, sign(cat, ""))
+		require.Equal(t, http.StatusUnauthorized, status, cat)
+		require.Empty(t, sub, cat)
+	}
+
+	for _, cat := range []any{nil, "cl_B7d4PD111AAA", "cl_B7d4PD222AAA"} {
+		status, sub := authorize(t, opts, sign(cat, ""))
+		require.Equal(t, http.StatusOK, status, cat)
+		require.Equal(t, "user_123", sub, cat)
+	}
 }
