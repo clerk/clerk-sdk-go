@@ -29,7 +29,9 @@ func NewClient(config *clerk.ClientConfig) *Client {
 
 type CreateParams struct {
 	clerk.APIParams
+	SSOConnectionID        *string `json:"sso_connection_id,omitempty"`
 	EnterpriseConnectionID *string `json:"enterprise_connection_id,omitempty"`
+	OrganizationID         *string `json:"organization_id,omitempty"`
 	Name                   *string `json:"name,omitempty"`
 	Provider               *string `json:"provider,omitempty"`
 }
@@ -87,6 +89,8 @@ func (c *Client) Update(ctx context.Context, id string, params *UpdateParams) (*
 type ListParams struct {
 	clerk.APIParams
 	clerk.ListParams
+	// OrganizationID filters directories by the organization that owns them.
+	OrganizationID *string `json:"organization_id,omitempty"`
 }
 
 func (params *ListParams) ToQuery() url.Values {
@@ -99,6 +103,9 @@ func (params *ListParams) ToQuery() url.Values {
 	}
 	if params.Offset != nil {
 		q.Set("offset", strconv.FormatInt(*params.Offset, 10))
+	}
+	if params.OrganizationID != nil {
+		q.Set("organization_id", *params.OrganizationID)
 	}
 	return q
 }

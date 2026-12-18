@@ -13,6 +13,30 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCreate_SSOConnection(t *testing.T) {
+	t.Parallel()
+
+	ssoConnectionID := "entc_123"
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &clerktest.RoundTripper{
+			T:      t,
+			In:     json.RawMessage(`{"sso_connection_id":"entc_123","provider":"okta"}`),
+			Out:    json.RawMessage(`{"object":"directory","id":"scim_test123","sso_connection_id":"entc_123","enterprise_connection_id":"entc_123"}`),
+			Method: http.MethodPost,
+			Path:   "/v1/directories",
+		},
+	}
+
+	directory, err := NewClient(config).Create(context.Background(), &CreateParams{
+		SSOConnectionID: clerk.String(ssoConnectionID),
+		Provider:        clerk.String("okta"),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, ssoConnectionID, *directory.SSOConnectionID)
+	assert.Equal(t, ssoConnectionID, *directory.EnterpriseConnectionID)
+}
+
 func TestCreate(t *testing.T) {
 	t.Parallel()
 
@@ -62,6 +86,33 @@ func TestCreate(t *testing.T) {
 	assert.Equal(t, "sk_test_xxxxx", *directory.APIKey)
 	assert.Equal(t, enterpriseConnectionID, *directory.EnterpriseConnectionID)
 	assert.Equal(t, map[string]string{"first_name": "first_name", "last_name": "last_name"}, directory.AttributeMapping)
+}
+
+func TestCreateForOrganization(t *testing.T) {
+	t.Parallel()
+
+	organizationID := "org_123"
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &clerktest.RoundTripper{
+			T:      t,
+			In:     json.RawMessage(`{"organization_id":"org_123","provider":"okta"}`),
+			Out:    json.RawMessage(`{"object":"directory","id":"scim_test123","enterprise_connection_id":null,"organization_id":"org_123","provider":"okta"}`),
+			Method: http.MethodPost,
+			Path:   "/v1/directories",
+		},
+	}
+
+	client := NewClient(config)
+	directory, err := client.Create(context.Background(), &CreateParams{
+		OrganizationID: clerk.String(organizationID),
+		Provider:       clerk.String("okta"),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "scim_test123", directory.ID)
+	assert.Nil(t, directory.EnterpriseConnectionID)
+	require.NotNil(t, directory.OrganizationID)
+	assert.Equal(t, organizationID, *directory.OrganizationID)
 }
 
 func TestGet(t *testing.T) {
@@ -342,6 +393,35 @@ func TestList(t *testing.T) {
 	assert.Equal(t, map[string]string{"first_name": "first_name"}, list.Directories[0].AttributeMapping)
 	assert.Equal(t, "scim_test456", list.Directories[1].ID)
 	assert.Equal(t, map[string]string{"first_name": "given_name"}, list.Directories[1].AttributeMapping)
+}
+
+func TestListByOrganization(t *testing.T) {
+	t.Parallel()
+
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &clerktest.RoundTripper{
+			T:      t,
+			Out:    json.RawMessage(`{"data":[{"object":"directory","id":"scim_test123","organization_id":"org_123"}],"total_count":1}`),
+			Method: http.MethodGet,
+			Path:   "/v1/directories",
+			Query: &url.Values{
+				"limit":           []string{"10"},
+				"organization_id": []string{"org_123"},
+			},
+		},
+	}
+
+	client := NewClient(config)
+	params := &ListParams{OrganizationID: clerk.String("org_123")}
+	params.Limit = clerk.Int64(10)
+
+	list, err := client.List(context.Background(), params)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), list.TotalCount)
+	require.Len(t, list.Directories, 1)
+	require.NotNil(t, list.Directories[0].OrganizationID)
+	assert.Equal(t, "org_123", *list.Directories[0].OrganizationID)
 }
 
 func TestDelete(t *testing.T) {

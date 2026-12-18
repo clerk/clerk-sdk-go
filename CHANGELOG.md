@@ -3,7 +3,9 @@
 ## Next release
 
 - Add support for reading `GET /v1/organizations` page by page with cursors using `organization.Search`. It supports public and private metadata filters via `SearchParams.Metadata` and pages forward by `created_at` with `SearchParams.StartingAfter`.
-
+- Add `FederatedOnly` to `clerk.User`. It is `true` when a federated sign-in created the user, and `nil` otherwise.
+- Add `SSOConnectionID` to `clerk.Directory` and `directory.CreateParams`. It is the new name for `EnterpriseConnectionID`: a directory reports the same value under both, and `directory.Create` accepts either one.
+- Add `OrganizationID` to `clerk.Directory`, `directory.CreateParams` and `directory.ListParams`. A directory reports the organization that owns it, `directory.Create` can create one for an organization with no enterprise connection, on instances that allow it, and `directory.List` filters by organization.
 - Add `AffiliationVerifiedAt`, `AffiliationVerificationStrategy`, `OwnershipVerifiedAt` and `OwnershipVerificationStrategy` to `clerk.OrganizationAccessPolicyDomain`. They report when and how each of the domain's proofs was verified, and are nil until it is. A strategy of `backend_api` means the proof was set through the Backend API without a challenge.
 - Add experimental `user.SendEmail`, which sends a transactional email to a user's primary email address. `user.SendEmailParams` has the fields of `email.SendParams` except `To`, and it sends the same request as `email.Send` with `To` set to the user's ID.
 - Add `CC`, `BCC`, `Headers` and `Attachments` to the experimental `email.SendParams` and `user.SendEmailParams`, and add `email.Attachment`.
