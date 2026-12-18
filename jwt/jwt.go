@@ -137,7 +137,7 @@ func Verify(ctx context.Context, params *VerifyParams) (*clerk.SessionClaims, er
 	// that algorithm, so the header alone can never pick how the token is
 	// verified.
 	if header.Algorithm != jwk.Algorithm {
-		return nil, fmt.Errorf("invalid signing algorithm %s", jwk.Algorithm)
+		return nil, fmt.Errorf("invalid signing algorithm %s, expected %s", header.Algorithm, jwk.Algorithm)
 	}
 	key := jwk.Key
 	if set, ok := key.(jose.JSONWebKeySet); ok {
