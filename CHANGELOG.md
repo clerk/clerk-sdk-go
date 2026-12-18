@@ -2,6 +2,7 @@
 
 ## Next release
 
+- Add support for reading `GET /v1/organizations` page by page with cursors using `organization.Search`. It supports public and private metadata filters via `SearchParams.Metadata` and pages forward by `created_at` with `SearchParams.StartingAfter`.
 - Add `FederatedOnly` to `clerk.User`. It is `true` when a federated sign-in created the user, and `nil` otherwise.
 - Add `SSOConnectionID` to `clerk.Directory` and `directory.CreateParams`. It is the new name for `EnterpriseConnectionID`: a directory reports the same value under both, and `directory.Create` accepts either one.
 - Add `OrganizationID` to `clerk.Directory`, `directory.CreateParams` and `directory.ListParams`. A directory reports the organization that owns it, `directory.Create` can create one for an organization with no enterprise connection, on instances that allow it, and `directory.List` filters by organization.

@@ -39,6 +39,18 @@ type OrganizationList struct {
 	TotalCount    int64           `json:"total_count"`
 }
 
+// OrganizationSearchList holds a page of organization search results and its cursor.
+type OrganizationSearchList struct {
+	APIResource
+	Organizations []*Organization           `json:"data"`
+	Cursor        *OrganizationSearchCursor `json:"cursor"`
+}
+
+// OrganizationSearchCursor links a page of organizations to the next page.
+type OrganizationSearchCursor struct {
+	PaginationCursor
+}
+
 // ReassignmentMappings is a map of role keys to the new role key.
 // NOTE: This is a preview struct and is not available yet for all customers.
 type ReassignmentMappings map[string]string

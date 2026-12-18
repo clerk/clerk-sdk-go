@@ -136,7 +136,8 @@ type ReplaceMetadataParams struct {
 
 // ReplaceMetadata replaces the organization's metadata. Each metadata
 // field included in the request overwrites the stored value (rather than
-// merging with it).
+// merging with it). Fields omitted from the request are left untouched.
+// To clear a column, pass an empty object ({}) for that field.
 func (c *Client) ReplaceMetadata(ctx context.Context, id string, params *ReplaceMetadataParams) (*clerk.Organization, error) {
 	path, err := clerk.JoinPath(path, id, "/metadata")
 	if err != nil {
@@ -286,6 +287,136 @@ func (c *Client) List(ctx context.Context, params *ListParams) (*clerk.Organizat
 	req := clerk.NewAPIRequest(http.MethodGet, path)
 	req.SetParams(params)
 	list := &clerk.OrganizationList{}
+	err := c.Backend.Call(ctx, req, list)
+	return list, err
+}
+
+// SearchParams contains the filters, sort order, and cursor for [Search].
+type SearchParams struct {
+	clerk.APIParams
+	IncludeMembersCount                         *bool   `json:"include_members_count,omitempty"`
+	IncludeMissingMemberWithElevatedPermissions *bool   `json:"include_missing_member_with_elevated_permissions,omitempty"`
+	Query                                       *string `json:"query,omitempty"`
+	// OrganizationIDs filters organizations by ID. Prepend "+" or "-" to an ID
+	// to include or exclude it. Accepts up to 100 organization IDs.
+	OrganizationIDs []string `json:"organization_id,omitempty"`
+	// UserIDs filters organizations that include any of the specified users as
+	// members. Prepend "+" or "-" to an ID to include or exclude it.
+	UserIDs []string `json:"user_id,omitempty"`
+	// FilterBy accepts "missing_member_with_elevated_permissions" or
+	// "without_sso_connections". These values are mutually exclusive.
+	// "missing_member_with_elevated_permissions" requires
+	// IncludeMissingMemberWithElevatedPermissions to be true.
+	FilterBy []string `json:"filter_by,omitempty"`
+	// CreatedAtBefore matches organizations created before the given
+	// Unix timestamp in milliseconds.
+	CreatedAtBefore *int64 `json:"created_at_before,omitempty"`
+	// CreatedAtAfter matches organizations created after the given
+	// Unix timestamp in milliseconds.
+	CreatedAtAfter *int64  `json:"created_at_after,omitempty"`
+	Name           *string `json:"name,omitempty"`
+	Slug           *string `json:"slug,omitempty"`
+	// OrderBy supports "created_at", "+created_at", and "-created_at" (the
+	// default). Other orderings are rejected in cursor mode.
+	OrderBy *string `json:"order_by,omitempty"`
+	// Metadata filters are ANDed together. Accepts up to 10 filters.
+	Metadata      []SearchMetadataFilter `json:"metadata,omitempty"`
+	Limit         *int64                 `json:"limit,omitempty"`
+	StartingAfter *string                `json:"starting_after,omitempty"`
+}
+
+// SearchMetadataFilter matches organizations on a single metadata key.
+type SearchMetadataFilter struct {
+	// One of "public" or "private".
+	Scope string `json:"scope"`
+	// A case-sensitive, dot-separated path into the metadata, e.g.
+	// "billing.tier". Escape a literal dot in a key as `\.` and a backslash
+	// as `\\`.
+	Key string `json:"key"`
+	// Required when Match is "equals", not allowed when it is "exists".
+	// Matches a scalar value or array element case-sensitively; numeric and
+	// boolean strings such as "250" and "true" also match JSON numbers and
+	// booleans.
+	Value *string `json:"value,omitempty"`
+	// One of "equals" or "exists".
+	Match string `json:"match"`
+	// Negate inverts the filter. With "exists" it matches organizations that
+	// do not hold Key; with "equals" it matches organizations that hold Key
+	// with a different value.
+	Negate *bool `json:"negate,omitempty"`
+}
+
+// ToQuery returns url.Values from the params. It always sets
+// pagination=cursor. Each metadata filter is sent as its own
+// JSON-encoded metadata value.
+func (params *SearchParams) ToQuery() url.Values {
+	q := url.Values{}
+	q.Set("pagination", "cursor")
+	if params.IncludeMembersCount != nil {
+		q.Add("include_members_count", strconv.FormatBool(*params.IncludeMembersCount))
+	}
+	if params.IncludeMissingMemberWithElevatedPermissions != nil {
+		q.Add("include_missing_member_with_elevated_permissions", strconv.FormatBool(*params.IncludeMissingMemberWithElevatedPermissions))
+	}
+	if params.Query != nil {
+		q.Add("query", *params.Query)
+	}
+	for _, v := range params.OrganizationIDs {
+		q.Add("organization_id", v)
+	}
+	for _, v := range params.UserIDs {
+		q.Add("user_id", v)
+	}
+	for _, v := range params.FilterBy {
+		q.Add("filter_by", v)
+	}
+	if params.CreatedAtBefore != nil {
+		q.Add("created_at_before", strconv.FormatInt(*params.CreatedAtBefore, 10))
+	}
+	if params.CreatedAtAfter != nil {
+		q.Add("created_at_after", strconv.FormatInt(*params.CreatedAtAfter, 10))
+	}
+	if params.Name != nil {
+		q.Add("name", *params.Name)
+	}
+	if params.Slug != nil {
+		q.Add("slug", *params.Slug)
+	}
+	if params.OrderBy != nil {
+		q.Add("order_by", *params.OrderBy)
+	}
+	for _, v := range params.Metadata {
+		// A filter holds only strings and bools, so marshalling cannot fail.
+		filter, _ := json.Marshal(v)
+		q.Add("metadata", string(filter))
+	}
+	if params.Limit != nil {
+		q.Add("limit", strconv.FormatInt(*params.Limit, 10))
+	}
+	if params.StartingAfter != nil {
+		q.Add("starting_after", *params.StartingAfter)
+	}
+	return q
+}
+
+// Search returns a page of organizations matching the provided filters.
+// If params is nil, Search returns the first page of all organizations.
+// By default, organizations are sorted by creation time, newest first.
+//
+// Search supports forward pagination only. While Cursor.HasNextPage is true,
+// set [SearchParams.StartingAfter] to Cursor.StartingAfter from the response
+// and call Search again with all other parameters unchanged.
+//
+// Results are eventually consistent. Recent changes to organizations may
+// take time to appear in search results.
+func (c *Client) Search(ctx context.Context, params *SearchParams) (*clerk.OrganizationSearchList, error) {
+	if params == nil {
+		// A nil params skips the query, and pagination=cursor must still be sent.
+		params = &SearchParams{}
+	}
+	req := clerk.NewAPIRequest(http.MethodGet, path)
+	req.SetParams(params)
+	list := &clerk.OrganizationSearchList{}
 	err := c.Backend.Call(ctx, req, list)
 	return list, err
 }
