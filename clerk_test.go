@@ -314,6 +314,76 @@ func TestBackendCall_SuccessfulResponse_GetRequest(t *testing.T) {
 	assert.JSONEq(t, rawJSON, string(resource.Response.RawJSON))
 }
 
+type testPointerListParams struct {
+	APIParams
+	ListParams
+	Name *string
+}
+
+func (params *testPointerListParams) ToQuery() url.Values {
+	q := params.ListParams.ToQuery()
+	if params.Name != nil {
+		q.Set("name", *params.Name)
+	}
+	return q
+}
+
+type testValueParams struct {
+	Name string
+}
+
+func (params testValueParams) ToQuery() url.Values {
+	q := url.Values{}
+	q.Set("name", params.Name)
+	return q
+}
+
+func (params testValueParams) ToMultipart() ([]byte, string, error) {
+	return nil, "", nil
+}
+
+// TestSetRequestQuery_NilParams verifies that nil Params (including typed nil
+// pointers forwarded by client GET methods) skip query encoding without panicking.
+func TestSetRequestQuery_NilParams(t *testing.T) {
+	t.Parallel()
+	testCases := []struct {
+		name      string
+		params    Params
+		wantQuery string
+	}{
+		{
+			name:      "untyped nil",
+			params:    nil,
+			wantQuery: "existing=still-here",
+		},
+		{
+			name:      "typed nil pointer receiver",
+			params:    (*testPointerListParams)(nil),
+			wantQuery: "existing=still-here",
+		},
+		{
+			name:      "typed nil pointer to value-receiver type",
+			params:    (*testResourceListParams)(nil),
+			wantQuery: "existing=still-here",
+		},
+		{
+			name:      "non-pointer struct value",
+			params:    testValueParams{Name: "the-name"},
+			wantQuery: "existing=still-here&name=the-name",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req, err := http.NewRequest(http.MethodGet, "https://api.clerk.com/v1/resources?existing=still-here", nil)
+			require.NoError(t, err)
+			setRequestQuery(req, tc.params)
+			assert.Equal(t, tc.wantQuery, req.URL.RawQuery)
+		})
+	}
+}
+
 // TestBackendCall_SuccessfulResponse_EmptyResponse tests successful
 // responses with no response body.
 func TestBackendCall_SuccessfulResponse_EmptyResponse(t *testing.T) {
