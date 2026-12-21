@@ -243,6 +243,24 @@ func TestUserClientListWithoutCount(t *testing.T) {
 	require.Equal(t, "user2", *users[1].Username)
 }
 
+func TestUserClientListWithoutCount_NilParams(t *testing.T) {
+	t.Parallel()
+	config := &clerk.ClientConfig{}
+	config.HTTPClient = &http.Client{
+		Transport: &clerktest.RoundTripper{
+			T:      t,
+			Out:    json.RawMessage(`[{"object":"user","id":"user_123"}]`),
+			Method: http.MethodGet,
+			Path:   "/v1/users",
+		},
+	}
+	client := NewClient(config)
+	users, err := client.ListWithoutCount(context.Background(), nil)
+	require.NoError(t, err)
+	require.Len(t, users, 1)
+	require.Equal(t, "user_123", users[0].ID)
+}
+
 func TestUserClientCount(t *testing.T) {
 	t.Parallel()
 	config := &clerk.ClientConfig{}

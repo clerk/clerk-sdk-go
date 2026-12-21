@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -376,7 +377,7 @@ func setRequestBody(req *http.Request, apiReq *APIRequest) error {
 // will be preserved, unless overriden. Keys in the params querystring
 // always win.
 func setRequestQuery(req *http.Request, params Params) {
-	if params == nil {
+	if isNilParams(params) {
 		return
 	}
 	q := req.URL.Query()
@@ -387,6 +388,14 @@ func setRequestQuery(req *http.Request, params Params) {
 		}
 	}
 	req.URL.RawQuery = q.Encode()
+}
+
+func isNilParams(params Params) bool {
+	if params == nil {
+		return true
+	}
+	v := reflect.ValueOf(params)
+	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
 // Error API response handling.
